@@ -342,14 +342,17 @@ EXPERIMENTS.append({
     "hypotheses": [
         {"verdict": "pending", "text": "Two training seeds of the same init differ by less than the HOPE vs random-choice gap.",
          "note": "If not, more seeds per arm are needed before any verdict on HOPE's choices."},
+        {"verdict": "pending", "text": "With three runs per arm, some compressed init beats scratch on ACDC and BUS-BRA by more than the spread.",
+         "note": "The question the earlier single runs could not settle."},
     ],
-    "setup": ["As exp 5, XT-24; HOPE init on all four datasets and scratch on ACDC and BUS-BRA, training seed 1."],
+    "setup": ["As exp 5, XT-24. Three runs per arm on ACDC and BUS-BRA: scratch, HOPE init, correlation basis "
+              "(exp 7) and random choice (a new random draw per run). Seed 1 of the HOPE init also on Echo and FIVES."],
     "tables": [
         {"title": "XT-24: validation Dice (%)", "cols": VIT_DS,
-         "rows": [vit("Scratch, seed 0", "XT-24", "scratch"), vit("Scratch, seed 1", "XT-24", "scratch_s1"),
-                  vit("HOPE init, seed 0", "XT-24", "hope"), vit("HOPE init, seed 1", "XT-24", "hope_s1"),
-                  vit("Random-choice init, draw 1", "XT-24", "random"),
-                  vit("Random-choice init, draw 2", "XT-24", "random_s1")]},
+         "rows": [vit(f"Scratch, seed {k}", "XT-24", "scratch" + (f"_s{k}" if k else "")) for k in range(3)]
+                 + [vit(f"HOPE init, seed {k}", "XT-24", "hope" + (f"_s{k}" if k else "")) for k in range(3)]
+                 + [vit(f"Correlation basis, HOPE selections, seed {k}", "XT-24", "corr" + (f"_s{k}" if k else "")) for k in range(3)]
+                 + [vit(f"Random-choice init, draw {k + 1}", "XT-24", "random" + (f"_s{k}" if k else "")) for k in range(3)]},
     ],
     "result": ["**Running.**"],
     "decision": [],
