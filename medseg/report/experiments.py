@@ -197,8 +197,20 @@ EXPERIMENTS = [
                       xdev("S core, HOPE", OURS_REPS("S_hope_u4_sand_e100"), None),
                       xdev("S core, scratch", OURS_REPS("S_scr_u4_sand_e100"), None)]},
         ],
-        "result": ["**Running.** Seeds 0 and 1 are training; seed 2 follows on each card."],
-        "decision": [],
+        "result": [
+            "**On BUS-BRA the HOPE/UperNet cores generalise much worse than XTinyU-Net.** Both the HOPE and the "
+            "scratch core fall far behind on Toshiba and U-Systems, so the cause is the architecture (decoder and "
+            "sandwich path), not the initialisation.",
+            "**HOPE and scratch cores are level on held-out devices,** each ahead on some and behind on others "
+            "by less than the spread across seeds.",
+            "**On Echo the cores are level with XTinyU-Net,** ahead on CardiacNet and behind on EchoCP, whose "
+            "spread across runs is known to be large.",
+            "**Provisional:** one to two runs per row; seed 2 is training.",
+        ],
+        "decision": [
+            "**The cross-device gain has to come from inside XTinyU-Net,** not from replacing it with an "
+            "ImageNet-derived encoder and UperNet decoder. Open question for review.",
+        ],
     },
     {
         "id": 5, "date": "2026-12-07", "title": "HOPE for transformers: compress DINOv3 ViT-S/16 into XTinyFormer",
@@ -213,10 +225,12 @@ EXPERIMENTS = [
             "exactly by choosing a subset of the teacher's frequencies.",
         ],
         "hypotheses": [
-            {"verdict": "pending", "text": "A HOPE-compressed init beats XTinyFormer from scratch at every size.",
-             "note": "Largest gain expected at XT-12."},
-            {"verdict": "pending", "text": "The HOPE choice of directions, heads and neurons matters, not only the pretrained weights.",
-             "note": "Control: the same mapping with random directions, heads and neurons."},
+            {"verdict": "fails", "text": "A HOPE-compressed init beats XTinyFormer from scratch at every size.",
+             "note": "Level or slightly ahead at XT-24 except FIVES, where it is behind; behind at XT-12."},
+            {"verdict": "fails", "text": "The HOPE choice of directions, heads and neurons matters, not only the pretrained weights.",
+             "note": "It matters, but in the wrong direction: random choices through the same mapping beat HOPE's."},
+            {"verdict": "holds", "text": "Pretrained DINOv3 weights, mapped into the small model, help training.",
+             "note": "The random-choice init beats scratch at XT-24 on ACDC, BUS-BRA and Echo."},
         ],
         "setup": [
             "XTinyFormer recipe unchanged (AdamW 3e-4, warmup, drop path 0.2, 100 epochs); only the encoder's "
@@ -239,11 +253,45 @@ EXPERIMENTS = [
             "**At XT-12 little of the teacher survives either way.** Eleven residual directions cannot carry "
             "DINOv3's features, so XT-12 tests whether a weak start still helps training.",
             "**Rebuilding an init reproduces its saved weights exactly.**",
-            "**Training is queued behind exp 4 on all six GPUs.**",
+            "**Closeness to the teacher does not predict the trained result.** The init closest to the teacher "
+            "(HOPE) trains worse than one that keeps little of the teacher's final features (random choice).",
+            "**HOPE's choices write much more strongly into the residual stream.** Its kept MLP neurons and "
+            "heads have several times the output norm of random ones, consistent with the PCA basis and "
+            "capacity scores following DINOv3's few very large activation directions.",
         ],
-        "decision": [],
+        "decision": [
+            "**Find which HOPE choice hurts (exp 6)** before changing the method.",
+        ],
     },
 ]
+
+
+EXPERIMENTS.append({
+    "id": 6, "date": "2026-12-07", "title": "Which HOPE choice makes the ViT init train worse than random?",
+    "background": [
+        "**Back to exp 5.** Random directions, heads and neurons beat HOPE's at XT-24. HOPE makes two kinds of "
+        "choice: the residual basis (top PCA directions) and the selections inside each block (heads by output "
+        "energy with whitened low-rank value/output maps, MLP neurons by capacity).",
+    ],
+    "hypotheses": [
+        {"verdict": "pending", "text": "The PCA basis is what hurts: it spends most of the student's few residual "
+         "directions on DINOv3's very large activation directions.",
+         "note": "Test: random basis with HOPE selections should train like the random-choice init."},
+        {"verdict": "pending", "text": "HOPE's selections inside blocks are not what hurts.",
+         "note": "Test: PCA basis with random selections should train like the HOPE init."},
+    ],
+    "setup": ["As exp 5, XT-24 on ACDC and BUS-BRA (the two largest gaps between HOPE and random choice)."],
+    "tables": [
+        {"title": "XT-24: validation Dice (%)", "cols": ["Dataset306_ACDC", "Dataset301_busbra"],
+         "rows": [xtf("Scratch (XTinyFormer's run)", "XT-24"), vit("Scratch (rerun)", "XT-24", "scratch"),
+                  vit("PCA basis, HOPE selections (HOPE init)", "XT-24", "hope"),
+                  vit("Random basis, HOPE selections", "XT-24", "rbasis"),
+                  vit("PCA basis, random selections", "XT-24", "rsel"),
+                  vit("Random basis, random selections (random init)", "XT-24", "random")]},
+    ],
+    "result": ["**Running.**"],
+    "decision": [],
+})
 
 
 def mean_dice_csv(path, col="dice"):

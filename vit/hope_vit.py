@@ -153,7 +153,12 @@ def patches(dataset, in_ch, n, seed=0):
 
 
 def compress(t, imgs, cfg, mode="hope", seed=0, batch=8):
+    """mode picks the residual basis and the head/value/neuron selections: hope (PCA basis, HOPE
+    selections), random (both random), rbasis (random basis, HOPE selections) or rsel (PCA basis,
+    random selections)."""
     d2, h2 = cfg.dim, cfg.dim // cfg.heads
+    rand_basis = mode in ("random", "rbasis")
+    rand_sel = mode in ("random", "rsel")
     n_freq = h2 // 4
     g = torch.Generator().manual_seed(seed)
     P = torch.eye(D, dtype=torch.float64) - 1.0 / D
@@ -162,7 +167,7 @@ def compress(t, imgs, cfg, mode="hope", seed=0, batch=8):
     res = Stats()
     for s in range(0, len(imgs), batch):
         teacher_forward(t, imgs[s:s + batch], lambda i, k, v: res.add(v @ P) if k == "x" else None)
-    if mode == "random":
+    if rand_basis:
         Q = torch.linalg.qr(P @ torch.randn(D, d2 - 1, generator=g, dtype=torch.float64))[0]
     else:
         evals, evecs = torch.linalg.eigh(res.moment)
@@ -208,14 +213,14 @@ def compress(t, imgs, cfg, mode="hope", seed=0, batch=8):
     i_freq = [round(j * (HD // 4) / n_freq) for j in range(n_freq)]
     assert torch.allclose(t["periods"][i_freq], 100.0 ** (2 * torch.arange(n_freq, dtype=torch.float64) / (h2 // 2)), rtol=5e-3)
     qk_dims = [16 * blk_ + i for blk_ in range(4) for i in i_freq]
-    log = {"kept_variance": None if mode == "random" else kept_var, "heads": [], "mlp_capacity_kept": []}
+    log = {"kept_variance": None if rand_basis else kept_var, "heads": [], "mlp_capacity_kept": []}
     for i, blk in enumerate(t["blocks"]):
         p = f"blocks.{i}."
         Wq, Wk, Wv = blk["qkv_w"].chunk(3)
         bq, bk, bv = blk["qkv_b"].chunk(3)
         # LayerNorm affine folded into the readers, which then read the student's normalised stream.
         rd = lambda W: W @ torch.diag(blk["n1w"]) @ R  # noqa: E731
-        heads = (torch.randperm(HEADS, generator=g)[: cfg.heads] if mode == "random"
+        heads = (torch.randperm(HEADS, generator=g)[: cfg.heads] if rand_sel
                  else torch.argsort(head_e[i], descending=True)[: cfg.heads]).sort().values.tolist()
         log["heads"].append(heads)
         scale = math.sqrt(math.sqrt(h2 / HD))     # split between q and k: logits keep the teacher's scale
@@ -238,7 +243,7 @@ def compress(t, imgs, cfg, mode="hope", seed=0, batch=8):
             kw.append(scale * rd(Wk[dims]))
             kb.append(scale * (Wk[dims] @ blk["n1b"] + bk[dims]))
             C = Wo_h @ rd(Wv[sl])
-            if mode == "random":
+            if rand_sel:
                 Uc, Sc, Vc = torch.linalg.svd(C)
                 pick = torch.randperm(len(Sc), generator=g)[:h2]
                 A, B = Uc[:, pick] * Sc[pick], Vc[pick]
@@ -259,7 +264,7 @@ def compress(t, imgs, cfg, mode="hope", seed=0, batch=8):
         Wout = M @ (blk["ls2"][:, None] * blk["f2_w"])
         cap = Wout.norm(dim=0) * std
         hidden = cfg.ffn_hidden
-        keep = (torch.randperm(len(cap), generator=g)[:hidden] if mode == "random"
+        keep = (torch.randperm(len(cap), generator=g)[:hidden] if rand_sel
                 else torch.argsort(cap, descending=True)[:hidden]).sort().values
         drop = torch.ones(len(cap), dtype=torch.bool)
         drop[keep] = False
@@ -300,7 +305,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("dataset")
     ap.add_argument("config")
-    ap.add_argument("--mode", default="hope", choices=["hope", "random"])
+    ap.add_argument("--mode", default="hope", choices=["hope", "random", "rbasis", "rsel"])
     ap.add_argument("--n", type=int, default=256)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--check", action="store_true")
