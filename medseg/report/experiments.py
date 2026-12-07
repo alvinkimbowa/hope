@@ -34,7 +34,7 @@ VIT = os.path.join(HOPE, "vit", "results")
 
 BENCH = ["Dataset301_busbra", "Dataset302_EchoNet-Dynamic", "Dataset309_FIVES", "Dataset306_ACDC"]
 VIT_DS = ["Dataset306_ACDC", "Dataset309_FIVES", "Dataset301_busbra", "Dataset302_EchoNet-Dynamic"]
-XTF_NAME = {"Dataset306_ACDC": "ACDC", "Dataset309_FIVES": "FIVES", "Dataset301_busbra": "BUS-BRA",
+XTF_NAME = {"Dataset137_BraTS2021": "BraTS2021", "Dataset306_ACDC": "ACDC", "Dataset309_FIVES": "FIVES", "Dataset301_busbra": "BUS-BRA",
             "Dataset302_EchoNet-Dynamic": "EchoNet-Dynamic"}
 FAMILIES = {"Dataset081_BUSBRA_GE_Logiq_7": ["Dataset081_BUSBRA_GE_Logiq_7", "Dataset080_BUSBRA_GE_Logiq_5",
                                              "Dataset082_BUSBRA_Toshiba_Aplio_300", "Dataset083_BUSBRA_U_Systems"],
@@ -365,14 +365,16 @@ EXPERIMENTS.append({
 })
 
 EXPERIMENTS.append({
-    "id": 9, "date": "2026-12-07", "title": "Does the random-choice gain on BUS-BRA hold at XT-12 and XT-48?",
+    "id": 9, "date": "2026-12-07", "title": "Does the random-choice gain on BUS-BRA hold at XT-12 and XT-48, and on BraTS?",
     "background": [
         "**Back to exp 8.** On BUS-BRA at XT-24, three random-choice runs all beat the best of three scratch runs; "
         "HOPE's own choice is level with scratch. The ACDC spread is too wide to separate any arm.",
     ],
     "hypotheses": [
-        {"verdict": "pending", "text": "A random-choice compressed DINOv3 init beats scratch on BUS-BRA at XT-12 and XT-48 too.",
-         "note": "Repeats of random choice and scratch at both sizes; XT-12 also on ACDC."},
+        {"verdict": "holds", "text": "A random-choice compressed DINOv3 init beats scratch on BUS-BRA at XT-12 and XT-48 too.",
+         "note": "Every compressed-init run beats every scratch run at both sizes."},
+        {"verdict": "pending", "text": "The same holds on BraTS at XT-24.",
+         "note": "Two random draws against two scratch runs."},
     ],
     "setup": ["As exp 5. Each random-choice run uses a new random draw."],
     "tables": [
@@ -386,9 +388,23 @@ EXPERIMENTS.append({
                  + [vit(f"Scratch, seed {k}", "XT-12", "scratch" + (f"_s{k}" if k else "")) for k in range(2)]
                  + [vit("HOPE init", "XT-12", "hope")]
                  + [vit(f"Random-choice init, draw {k + 1}", "XT-12", "random" + (f"_s{k}" if k else "")) for k in range(3)]},
+        {"title": "XT-24: validation Dice (%)", "cols": ["Dataset137_BraTS2021", "Dataset309_FIVES", "Dataset302_EchoNet-Dynamic"],
+         "rows": [xtf("Scratch (XTinyFormer's run)", "XT-24")]
+                 + [vit(f"Scratch, seed {k}", "XT-24", "scratch" + (f"_s{k}" if k else "")) for k in range(2)]
+                 + [vit(f"HOPE init, seed {k}", "XT-24", "hope" + (f"_s{k}" if k else "")) for k in range(2)]
+                 + [vit(f"Random-choice init, draw {k + 1}", "XT-24", "random" + (f"_s{k}" if k else "")) for k in range(2)]},
     ],
-    "result": ["**Running.**"],
-    "decision": [],
+    "result": [
+        "**On BUS-BRA the compressed init beats scratch at all three sizes,** by a margin larger than the spread "
+        "of either arm.",
+        "**At XT-48 HOPE's choice and random choice are level;** at XT-12 HOPE's choice falls below scratch.",
+        "**ACDC at XT-12 shows no separation;** FIVES is worse with any pretrained init at XT-24 (both scratch "
+        "runs above all four pretrained runs); Echo is flat.",
+    ],
+    "decision": [
+        "**Candidate method: compress DINOv3 into XTinyFormer with a random choice.** Check that its gain "
+        "survives 1000 epochs (exp 10) before calling it the method.",
+    ],
 })
 
 EXPERIMENTS.append({
