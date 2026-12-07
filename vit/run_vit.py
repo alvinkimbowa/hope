@@ -4,7 +4,8 @@
 Same trainer, recipe and decoder as xtinyformer's own runs (src/train.py); only the encoder's
 initial weights differ, loaded from vit/inits/<dataset>_<config>_<mode>[_s<seed>].pt (written by
 hope_vit.py). init "scratch" keeps xtinyformer's random initialisation. Runs go to
-vit/results/<dataset>/nnUNetTrainerXTF_<config>_<init>[_s<seed>]__nnUNetPlans__2d/ and resume
+vit/results/<dataset>/nnUNetTrainerXTF_<config>_<init>[_s<seed>][_e<epochs>]__nnUNetPlans__2d/ (epochs from
+XTF_EPOCHS, named only when not 100) and resume
 from their latest checkpoint.
 
 Usage: python vit/run_vit.py <dataset id> <config> <hope|random|rbasis|rsel|rheads|rmlp|corr|scratch> [seed]
@@ -27,7 +28,8 @@ RESULTS = join(HERE, "results")
 
 
 def make_trainer(config, init, seed):
-    label = f"{config}_{init}" + (f"_s{seed}" if seed else "")
+    epochs = int(os.environ.get("XTF_EPOCHS", 100))
+    label = f"{config}_{init}" + (f"_s{seed}" if seed else "") + (f"_e{epochs}" if epochs != 100 else "")
     init_file = None
     if init != "scratch":
         init_file = f"{config}_{init}" + (f"_s{seed}" if seed else "") + ".pt"

@@ -391,6 +391,26 @@ EXPERIMENTS.append({
     "decision": [],
 })
 
+EXPERIMENTS.append({
+    "id": 10, "date": "2026-12-07", "title": "Does the compressed-init gain survive 1000 epochs?",
+    "background": [
+        "**Back to exps 8 and 9.** At 100 epochs a compressed DINOv3 init (random choice) beats scratch on BUS-BRA "
+        "at every size tried and leads on ACDC. An init's gain often shrinks with longer training; only the "
+        "candidate method gets the full schedule.",
+    ],
+    "hypotheses": [
+        {"verdict": "pending", "text": "The random-choice compressed init still beats scratch after 1000 epochs.",
+         "note": "XT-24, ACDC and BUS-BRA, one run each."},
+    ],
+    "setup": ["As exp 5 with 1000 epochs (warmup scaled with it). Random-choice init: draw 1 of exp 8."],
+    "tables": [
+        {"title": "XT-24, 1000 epochs: validation Dice (%)", "cols": ["Dataset306_ACDC", "Dataset301_busbra"],
+         "rows": [vit("Scratch", "XT-24", "scratch_e1000"), vit("Random-choice init", "XT-24", "random_e1000")]},
+    ],
+    "result": ["**Running.**"],
+    "decision": [],
+})
+
 
 def mean_dice_csv(path, col="dice"):
     vals = []
@@ -507,7 +527,8 @@ def fill_row(row, table, data, xtf_rows, diags):
             if os.path.exists(p):
                 cells[ds] = {"v": 100 * json.load(open(p))["foreground_mean"]["Dice"]}
             else:
-                cells[ds] = {"text": run_status(d)}
+                m = re.search(r"_e(\d+)$", row["init"])
+                cells[ds] = {"text": run_status(d, int(m[1]) if m else 100)}
     elif kind == "xtf":
         for ds in table["cols"]:
             r = xtf_rows.get((XTF_NAME.get(ds), row["cfg"]))
