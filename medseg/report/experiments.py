@@ -374,7 +374,7 @@ EXPERIMENTS.append({
         {"verdict": "holds", "text": "A random-choice compressed DINOv3 init beats scratch on BUS-BRA at XT-12 and XT-48 too.",
          "note": "Every compressed-init run beats every scratch run at both sizes."},
         {"verdict": "pending", "text": "The same holds on BraTS at XT-24.",
-         "note": "Two random draws against two scratch runs."},
+         "note": "After two runs each: one draw level with scratch, one above. A third of each is running."},
     ],
     "setup": ["As exp 5. Each random-choice run uses a new random draw."],
     "tables": [
@@ -388,11 +388,15 @@ EXPERIMENTS.append({
                  + [vit(f"Scratch, seed {k}", "XT-12", "scratch" + (f"_s{k}" if k else "")) for k in range(2)]
                  + [vit("HOPE init", "XT-12", "hope")]
                  + [vit(f"Random-choice init, draw {k + 1}", "XT-12", "random" + (f"_s{k}" if k else "")) for k in range(3)]},
-        {"title": "XT-24: validation Dice (%)", "cols": ["Dataset137_BraTS2021", "Dataset309_FIVES", "Dataset302_EchoNet-Dynamic"],
+        {"title": "XT-24: validation Dice (%)", "cols": ["Dataset309_FIVES", "Dataset302_EchoNet-Dynamic"],
          "rows": [xtf("Scratch (XTinyFormer's run)", "XT-24")]
                  + [vit(f"Scratch, seed {k}", "XT-24", "scratch" + (f"_s{k}" if k else "")) for k in range(2)]
                  + [vit(f"HOPE init, seed {k}", "XT-24", "hope" + (f"_s{k}" if k else "")) for k in range(2)]
                  + [vit(f"Random-choice init, draw {k + 1}", "XT-24", "random" + (f"_s{k}" if k else "")) for k in range(2)]},
+        {"title": "BraTS, XT-24: validation Dice (%)", "cols": ["Dataset137_BraTS2021"],
+         "rows": [xtf("Scratch (XTinyFormer's run)", "XT-24")]
+                 + [vit(f"Scratch, seed {k}", "XT-24", "scratch" + (f"_s{k}" if k else "")) for k in range(3)]
+                 + [vit(f"Random-choice init, draw {k + 1}", "XT-24", "random" + (f"_s{k}" if k else "")) for k in range(3)]},
     ],
     "result": [
         "**On BUS-BRA the compressed init beats scratch at all three sizes,** by a margin larger than the spread "
