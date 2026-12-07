@@ -1,0 +1,5 @@
+results/
+cores/
+logs/
+*.pth
+__pycache__/

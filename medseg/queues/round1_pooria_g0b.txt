@@ -1,0 +1,4 @@
+configs/round1/S_hope_u4_sand_e100.json 306
+configs/round1/S_scr_ev_sand_e100.json 306
+configs/round1/S_hope_u4_s4_e100.json 306
+configs/round1/S_hope_u4_sand_lr01_e100.json 306

@@ -1,0 +1,17 @@
+{
+ "name": "M_hope_u6_sand_e100",
+ "epochs": 100,
+ "hires": "sand",
+ "ambient": [
+  16,
+  32,
+  48,
+  64,
+  96
+ ],
+ "depth": 4,
+ "width": 16,
+ "budget": 20000,
+ "init": "hope",
+ "uniform_k": 6
+}
