@@ -340,10 +340,10 @@ EXPERIMENTS.append({
         "leaves the network's function unchanged; any difference comes from training.",
     ],
     "hypotheses": [
-        {"verdict": "pending", "text": "Two training seeds of the same init differ by less than the HOPE vs random-choice gap.",
-         "note": "If not, more seeds per arm are needed before any verdict on HOPE's choices."},
-        {"verdict": "pending", "text": "With three runs per arm, some compressed init beats scratch on ACDC and BUS-BRA by more than the spread.",
-         "note": "The question the earlier single runs could not settle."},
+        {"verdict": "fails", "text": "Two training seeds of the same init differ by less than the HOPE vs random-choice gap.",
+         "note": "On ACDC one init's three training seeds span more than the gap between any two arms."},
+        {"verdict": "mixed", "text": "With three runs per arm, some compressed init beats scratch on ACDC and BUS-BRA by more than the spread.",
+         "note": "On BUS-BRA random choice does; on ACDC no arm separates from scratch."},
     ],
     "setup": ["As exp 5, XT-24. Three runs per arm on ACDC and BUS-BRA: scratch, HOPE init, correlation basis "
               "(exp 7) and random choice (a new random draw per run). Seed 1 of the HOPE init also on Echo and FIVES."],
@@ -353,6 +353,39 @@ EXPERIMENTS.append({
                  + [vit(f"HOPE init, seed {k}", "XT-24", "hope" + (f"_s{k}" if k else "")) for k in range(3)]
                  + [vit(f"Correlation basis, HOPE selections, seed {k}", "XT-24", "corr" + (f"_s{k}" if k else "")) for k in range(3)]
                  + [vit(f"Random-choice init, draw {k + 1}", "XT-24", "random" + (f"_s{k}" if k else "")) for k in range(3)]},
+    ],
+    "result": [
+        "**ACDC at XT-24 is too noisy to rank inits with three runs.** One init's training seeds span several points.",
+        "**On BUS-BRA, random choice is the only arm clearly above scratch:** all three of its runs beat the best "
+        "scratch run, and they are the tightest of any arm.",
+        "**HOPE's own choice is level with scratch on both datasets;** the correlation basis lands between.",
+        "**Echo is flat:** every init and scratch within about a point.",
+    ],
+    "decision": [],
+})
+
+EXPERIMENTS.append({
+    "id": 9, "date": "2026-12-07", "title": "Does the random-choice gain on BUS-BRA hold at XT-12 and XT-48?",
+    "background": [
+        "**Back to exp 8.** On BUS-BRA at XT-24, three random-choice runs all beat the best of three scratch runs; "
+        "HOPE's own choice is level with scratch. The ACDC spread is too wide to separate any arm.",
+    ],
+    "hypotheses": [
+        {"verdict": "pending", "text": "A random-choice compressed DINOv3 init beats scratch on BUS-BRA at XT-12 and XT-48 too.",
+         "note": "Repeats of random choice and scratch at both sizes; XT-12 also on ACDC."},
+    ],
+    "setup": ["As exp 5. Each random-choice run uses a new random draw."],
+    "tables": [
+        {"title": "XT-48: validation Dice (%)", "cols": ["Dataset301_busbra"],
+         "rows": [xtf("Scratch (XTinyFormer's run)", "XT-48")]
+                 + [vit(f"Scratch, seed {k}", "XT-48", "scratch" + (f"_s{k}" if k else "")) for k in range(2)]
+                 + [vit(f"HOPE init, seed {k}", "XT-48", "hope" + (f"_s{k}" if k else "")) for k in range(2)]
+                 + [vit(f"Random-choice init, draw {k + 1}", "XT-48", "random" + (f"_s{k}" if k else "")) for k in range(2)]},
+        {"title": "XT-12: validation Dice (%)", "cols": ["Dataset306_ACDC", "Dataset301_busbra"],
+         "rows": [xtf("Scratch (XTinyFormer's run)", "XT-12")]
+                 + [vit(f"Scratch, seed {k}", "XT-12", "scratch" + (f"_s{k}" if k else "")) for k in range(2)]
+                 + [vit("HOPE init", "XT-12", "hope")]
+                 + [vit(f"Random-choice init, draw {k + 1}", "XT-12", "random" + (f"_s{k}" if k else "")) for k in range(3)]},
     ],
     "result": ["**Running.**"],
     "decision": [],
