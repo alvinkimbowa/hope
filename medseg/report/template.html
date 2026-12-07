@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HOPE cores vs XTinyU-Net</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&family=IBM+Plex+Sans:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
 /* VOICE: a lab report from a graphics desk; the finding first, exact numbers underneath.
    IDEA: a size/accuracy map, one panel per dataset, with the XTinyU-Net target as crosshairs.
@@ -50,12 +50,38 @@ td b{font-weight:800}td u{text-decoration-thickness:2px;text-underline-offset:3p
 .key{display:flex;gap:16px;font-size:13px;color:var(--mute);flex-wrap:wrap;margin-top:6px}.key i{display:inline-block;width:14px;height:10px;margin-right:5px;vertical-align:-1px}
 details{margin-top:10px}summary{cursor:pointer;font-weight:600}
 ul{padding-left:20px;max-width:78ch}li{margin:4px 0}
+/* page tabs and the experiment log */
+.ptabs{display:flex;gap:6px;padding:14px max(5vw,16px) 0;max-width:1340px;margin:auto;border-bottom:1px solid var(--line)}
+.ptabs a{font:600 15px Figtree,sans-serif;padding:10px 16px;color:var(--mute);text-decoration:none;border-bottom:3px solid transparent;margin-bottom:-1px}
+.ptabs a[aria-current=page]{color:var(--ink);border-bottom-color:var(--ink)}
+.logidx ol{list-style:none;padding:0;margin:8px 0 0}.logidx li{margin:3px 0}.logidx a{color:var(--ink)}
+.chips{display:inline-flex;gap:3px;margin-left:8px;vertical-align:1px}.chips i{width:10px;height:10px;border-radius:2px;display:inline-block}
+.v-holds{background:#1a8f4e;color:#fff}.v-fails{background:#d23b2f;color:#fff}.v-mixed{background:#d99a00;color:#111}.v-pending{background:#8a96a3;color:#fff}
+.entry{border-top:3px solid var(--ink);margin-top:34px;padding-top:10px}
+.entry h2 .n{color:var(--mute);font-weight:600;margin-right:8px}.entry .date{color:var(--mute);font-size:14px}
+.entry h3{font-size:15px;margin:16px 0 4px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}
+.hyps{list-style:none;padding:0}.hyps li{display:grid;grid-template-columns:72px 1fr;gap:10px;margin:6px 0}
+.verdict{font:600 11px/1 Figtree,sans-serif;text-transform:uppercase;letter-spacing:.04em;padding:5px 0;border-radius:4px;text-align:center;height:max-content}
+.hyps .note{color:var(--mute);font-size:14px;display:block}
+.lt{margin:10px 0 4px;font-weight:600;font-size:14px}
+.btw{width:max-content;max-width:100%;overflow-x:auto;background:#fff;color:#121617;padding:6px 8px;font-family:"IBM Plex Sans",Figtree,sans-serif}
+.btw table{width:auto;border-top:2.5px solid #121617;border-bottom:2.5px solid #121617;font-size:14px}
+.btw th,.btw td{text-align:center;border-bottom:1px solid #eceff1;padding:5px 11px;color:#121617}
+.btw th{border-bottom:1.5px solid #121617;color:#121617;font-weight:600}
+.btw th:first-child,.btw td:first-child{text-align:left}
+.btw tr.ref td{color:#7b858a;background:#fff}.btw tr.lastref td{border-bottom:1.5px solid #9aa3a8}
+.btw td.in{background:#eef3f6}.btw td.st{color:#7b858a;font-size:12.5px}
+.btw td b{font-weight:700;font-size:1.08em}.btw td u{text-decoration-thickness:1.5px;text-underline-offset:3px}
+.entry code{font-size:.92em}
 @media(max-width:820px){#side{width:100%}body.side{margin-right:0}}
 @media(max-width:600px){table{font-size:13px}.fig{min-height:230px}}
 @media(prefers-reduced-motion:reduce){body{transition:none}}
 </style>
 </head>
 <body>
+<nav class="ptabs" aria-label="Page"><a href="#log" id="tLog">Experimental log</a><a href="#results" id="tRes">Results (provisional)</a></nav>
+<div id="pLog" class="band"><div id="log">Loading the log…</div></div>
+<div id="pResults" hidden>
 <section class="band">
   <h1 id="finding">Loading results…</h1>
   <p id="sub" class="mute"></p>
@@ -110,6 +136,7 @@ ul{padding-left:20px;max-width:78ch}li{margin:4px 0}
   </ul>
 </section>
 
+</div>
 <div id="pop"></div>
 <aside id="side" aria-label="Case viewer"></aside>
 
@@ -344,6 +371,56 @@ fetch('data.json').then(r=>r.json()).then(d=>{
   box.addEventListener('click',ev=>{const p=nearest(ev);if(p){$('#pop').style.display='none';openSide(p.id)}});
   addEventListener('keydown',e=>{if(e.key==='Escape')closeSide()});
 }).catch(e=>{$('#finding').textContent='Could not load data.json: '+e});
+}
+</script>
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const md=s=>esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/`(.+?)`/g,'<code>$1</code>');
+const VERD={holds:'holds',fails:'fails',mixed:'mixed',pending:'pending'};
+const fmtP=v=>v==null?'–':v>=1e6?(v/1e6).toFixed(1)+'M':v>=1e3?(v/1e3).toFixed(1)+'k':String(v);
+const fmtF=v=>v==null?'–':v>=1e9?(v/1e9).toFixed(1)+'G':(v/1e6).toFixed(0)+'M';
+function show(){const log=location.hash!=='#results';document.getElementById('pLog').hidden=!log;document.getElementById('pResults').hidden=log;
+  document.getElementById('tLog').removeAttribute('aria-current');document.getElementById('tRes').removeAttribute('aria-current');
+  if(log)document.getElementById('tLog').setAttribute('aria-current','page');else document.getElementById('tRes').setAttribute('aria-current','page');
+  window.dispatchEvent(new Event('resize'))}
+window.addEventListener('hashchange',show);show();
+function table(t){
+  const prec=t.metric==='cos'?2:1, show=v=>v.toFixed(prec);
+  const ranked=t.rows.filter(r=>!r.ref);
+  const marks={};
+  t.keys.forEach((k,j)=>{const vals=[...new Set(ranked.map(r=>r.cells[k]).filter(c=>c&&c.v!=null).map(c=>show(c.v)))].map(Number).sort((a,b)=>b-a);
+    const cnt=v=>ranked.filter(r=>r.cells[k]&&r.cells[k].v!=null&&show(r.cells[k].v)==v.toFixed(prec)).length;
+    marks[k]={best:vals[0]!=null&&cnt(vals[0])===1?vals[0]:null,second:vals[1]!=null&&cnt(vals[0])===1&&cnt(vals[1])===1?vals[1]:null}});
+  const hasP=t.rows.some(r=>r.params!=null), hasF=t.rows.some(r=>r.flops!=null);
+  let h=`<div class="lt">${esc(t.title)}</div><div class="btw"><table><thead><tr><th>Run</th>${hasP?'<th>Params</th>':''}${hasF?'<th>FLOPs</th>':''}${t.runs_col?'<th>Runs</th>':''}`+
+    t.cols.map(c=>`<th>${esc(c)}</th>`).join('')+'</tr></thead><tbody>';
+  const lastRef=t.rows.map(r=>r.ref).lastIndexOf(true);
+  t.rows.forEach((r,i)=>{
+    h+=`<tr class="${r.ref?'ref':''} ${i===lastRef&&i<t.rows.length-1?'lastref':''}"><td>${esc(r.label)}</td>${hasP?`<td>${fmtP(r.params)}</td>`:''}${hasF?`<td>${fmtF(r.flops)}</td>`:''}${t.runs_col?`<td>${r.n_runs??'–'}</td>`:''}`;
+    t.keys.forEach(k=>{const c=r.cells[k]||{text:'–'};const cls=k===t.in_domain?'in':'';
+      if(c.v==null){h+=`<td class="${cls} st">${esc(c.text||'–')}</td>`;return}
+      let v=show(c.v);if(!r.ref){if(Number(v)===marks[k].best)v=`<b>${v}</b>`;else if(Number(v)===marks[k].second)v=`<u>${v}</u>`}
+      h+=`<td class="${cls}">${v}</td>`});
+    h+='</tr>'});
+  return h+'</tbody></table></div>';
+}
+fetch('log.json').then(r=>r.json()).then(d=>{
+  const es=[...d.entries].reverse();
+  let h=`<h1>Experimental log</h1><p class="mute">HOPE for compact medical segmentation. Newest first; each entry gives why it was run, what it tests, and its runs. Grey rows are references and are not ranked; best of the other rows in bold, second underlined; ties unmarked.</p>`+
+    `<nav class="logidx"><ol>${es.map(e=>`<li><a href="#log" data-to="e${e.id}">Exp ${e.id} · ${esc(e.title)}</a><span class="chips">${e.hypotheses.map(x=>`<i class="v-${x.verdict}" title="${x.verdict}"></i>`).join('')}</span></li>`).join('')}</ol></nav>`;
+  for(const e of es){
+    h+=`<article class="entry" id="e${e.id}"><h2><span class="n">Exp ${e.id}</span>${esc(e.title)}</h2><div class="date">${esc(e.date)}</div>`;
+    h+=`<h3>Background</h3><ul>${e.background.map(b=>`<li>${md(b)}</li>`).join('')}</ul>`;
+    if(e.hypotheses.length)h+=`<h3>Hypotheses</h3><ul class="hyps">${e.hypotheses.map(x=>`<li><span class="verdict v-${x.verdict}">${VERD[x.verdict]}</span><span>${md(x.text)}<span class="note">${md(x.note)}</span></span></li>`).join('')}</ul>`;
+    h+=`<h3>Setup</h3><ul>${e.setup.map(b=>`<li>${md(b)}</li>`).join('')}</ul>`;
+    if(e.tables.length)h+=`<h3>Runs</h3>`+e.tables.map(table).join('');
+    if(e.result.length)h+=`<h3>Result</h3><ul>${e.result.map(b=>`<li>${md(b)}</li>`).join('')}</ul>`;
+    if(e.decision.length)h+=`<h3>Decision / next</h3><ul>${e.decision.map(b=>`<li>${md(b)}</li>`).join('')}</ul>`;
+    h+='</article>'}
+  const el=document.getElementById('log');el.innerHTML=h;
+  el.querySelectorAll('[data-to]').forEach(a=>a.addEventListener('click',ev=>{ev.preventDefault();document.getElementById(a.dataset.to).scrollIntoView({behavior:'smooth'})}));
+}).catch(()=>{document.getElementById('log').textContent='The log could not be loaded.'});
 }
 </script>
 </body>

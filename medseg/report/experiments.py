@@ -1,0 +1,393 @@
+"""The experiment log as data, and the gatherer that fills its run tables: writes results/report/log.json.
+
+Each entry is one batch of runs launched to test one idea: why (`background`), what it was expected
+to show (`hypotheses`, each with a verdict of holds / fails / mixed / pending and a one-line note),
+the setup, run tables, `result` and `decision` bullets. Entries are listed oldest first; the page
+shows them newest first. Setup says the entry's defaults once; row labels name only what differs.
+
+A table is {"title", "metric", "cols": [column keys], "rows": [...]}; a row names where its values
+come from:
+    bench(label, config)            our run on the benchmark datasets: test Dice from data_full.json
+    xtiny(label, config, epochs)    XTinyU-Net baseline on the benchmark datasets, from data_full.json
+    xdev(label, root, run)          a cross-device run: <root>/<train dataset>/<run>/fold_0/xdev/<test>/results.csv
+    xdev_ref(label, run)            a monounetv2-era XTinyU-Net run scored by xtinyunet: fold_0/test/<test>/metrics.csv
+    vit(label, cfg, init)           a vit/run_vit.py run: fold-0 validation Dice
+    xtf(label, cfg)                 an XTinyFormer scratch run from xtinyformer/results/comparison.csv
+    init_diag(label, cfg, mode)     diagnostics of a compressed ViT init, from vit/inits/diag.json
+"""
+
+import csv
+import glob
+import json
+import os
+import re
+import statistics
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+MEDSEG = os.path.dirname(HERE)
+HOPE = os.path.dirname(MEDSEG)
+PROJECTS = os.path.dirname(HOPE)
+OUT = os.path.join(MEDSEG, "results", "report")
+OURS = os.path.join(MEDSEG, "results", "nnUNet_results")
+XT_NN = os.path.join(PROJECTS, "xtinyunet", "data", "nnUNet_results", "nnunet")
+VIT = os.path.join(HOPE, "vit", "results")
+
+BENCH = ["Dataset301_busbra", "Dataset302_EchoNet-Dynamic", "Dataset309_FIVES", "Dataset306_ACDC"]
+VIT_DS = ["Dataset306_ACDC", "Dataset309_FIVES", "Dataset301_busbra", "Dataset302_EchoNet-Dynamic"]
+XTF_NAME = {"Dataset306_ACDC": "ACDC", "Dataset309_FIVES": "FIVES", "Dataset301_busbra": "BUS-BRA",
+            "Dataset302_EchoNet-Dynamic": "EchoNet-Dynamic"}
+FAMILIES = {"Dataset081_BUSBRA_GE_Logiq_7": ["Dataset081_BUSBRA_GE_Logiq_7", "Dataset080_BUSBRA_GE_Logiq_5",
+                                             "Dataset082_BUSBRA_Toshiba_Aplio_300", "Dataset083_BUSBRA_U_Systems"],
+            "Dataset089_Echo_CardiacUDA": ["Dataset089_Echo_CardiacUDA", "Dataset093_Echo_CardiacNet",
+                                           "Dataset090_Echo_EchoCP"]}
+SHORT = {"Dataset301_busbra": "BUS-BRA", "Dataset302_EchoNet-Dynamic": "Echo", "Dataset309_FIVES": "FIVES",
+         "Dataset306_ACDC": "ACDC", "Dataset137_BraTS2021": "BraTS",
+         "Dataset081_BUSBRA_GE_Logiq_7": "GE Logiq 7", "Dataset080_BUSBRA_GE_Logiq_5": "GE Logiq 5",
+         "Dataset082_BUSBRA_Toshiba_Aplio_300": "Toshiba", "Dataset083_BUSBRA_U_Systems": "U-Systems",
+         "Dataset089_Echo_CardiacUDA": "CardiacUDA", "Dataset093_Echo_CardiacNet": "CardiacNet",
+         "Dataset090_Echo_EchoCP": "EchoCP"}
+
+
+def bench(label, config, ref=False):
+    return {"kind": "bench", "label": label, "config": config, "ref": ref}
+
+
+def xtiny(label, config, epochs, ref=True):
+    return {"kind": "bench", "label": label, "config": f"xtiny:{config}@{epochs}", "ref": ref}
+
+
+def xdev(label, roots, run, ref=False):
+    return {"kind": "xdev", "label": label, "roots": roots, "run": run, "ref": ref}
+
+
+def xdev_ref(label, run):
+    return {"kind": "xdev_ref", "label": label, "run": run, "ref": True}
+
+
+def vit(label, cfg, init):
+    return {"kind": "vit", "label": label, "cfg": cfg, "init": init}
+
+
+def xtf(label, cfg):
+    return {"kind": "xtf", "label": label, "cfg": cfg, "ref": True}
+
+
+def init_diag(label, cfg, mode):
+    return {"kind": "init", "label": label, "cfg": cfg, "mode": mode}
+
+
+SEEDS = lambda name: [name.replace("_e100", s + "_e100") for s in ("", "_s1", "_s2")]  # noqa: E731
+OURS_REPS = lambda name: [(OURS, n) for n in SEEDS(name)]  # noqa: E731
+NN_REPS = [(os.path.join(MEDSEG, "results", f"nnunet_rep{i}"), "nnUNetTrainer_100epochs__nnUNetPlans__2d_xtiny8")
+           for i in range(3)]
+
+EXPERIMENTS = [
+    {
+        "id": 1, "date": "2026-12-06", "title": "HOPE-chosen cores from an ImageNet CNN vs the same cores from scratch",
+        "background": [
+            "**Question.** Can HOPE turn a pretrained ImageNet CNN into a compact encoder that beats XTinyU-Net "
+            "at a smaller or equal size on BUS-BRA, Echo, FIVES, ACDC and BraTS?",
+            "**Method.** HOPE scores each neuron by `‖w_out‖·√v` (v from BN statistics), keeps a core per block, "
+            "and folds the mean of removed neurons into biases. The core feeds a tiny UperNet-style decoder.",
+        ],
+        "hypotheses": [
+            {"verdict": "mixed", "text": "A HOPE core beats the same architecture trained from scratch.",
+             "note": "Better on FIVES and ACDC, level on Echo, worse on BUS-BRA."},
+            {"verdict": "fails", "text": "Letting HOPE evict whole channels (budget-driven) beats keeping k per block.",
+             "note": "Eviction is lower on BUS-BRA, FIVES and ACDC, level on Echo."},
+            {"verdict": "mixed", "text": "A ~20k HOPE core beats XTinyU-Net tiny8 (100 ep) at matched size.",
+             "note": "Above on ACDC, below on BUS-BRA, Echo and FIVES."},
+            {"verdict": "holds", "text": "A medium (~65k) core gains over the small one.",
+             "note": "Higher on BUS-BRA, Echo and FIVES; ACDC still training."},
+            {"verdict": "holds", "text": "Full-resolution stages matter for thin structures (sandwich vs stride-4 logits upsampled).",
+             "note": "FIVES collapses without them; small loss elsewhere."},
+        ],
+        "setup": [
+            "100 epochs, nnU-Net v2 SGD recipe, fold 0, test-split Dice (imagesTs). BraTS runs were 1000-epoch only "
+            "(exp 3), so it has no column here. FLOPs for one patch of each model's BUS-BRA input.",
+            "Small (S): ~20k params, width 8; medium (M): ~65k, width 16. `sand` = the fm_adaptation sandwich "
+            "high-resolution path; `u4`/`u6` = keep the top 4/6 neurons per block; `ev` = budget eviction.",
+        ],
+        "tables": [{
+            "title": "Test Dice (%)", "cols": BENCH,
+            "rows": [
+                xtiny("XTinyU-Net tiny8", "2d_tiny8", 100), xtiny("XTinyU-Net tiny16", "2d_tiny16", 100),
+                bench("S, HOPE, u4", "S_hope_u4_sand_e100"), bench("S, scratch, u4", "S_scr_u4_sand_e100"),
+                bench("S, HOPE, eviction", "S_hope_ev_sand_e100"), bench("S, scratch, eviction", "S_scr_ev_sand_e100"),
+                bench("S, HOPE, u4, decoder-only hi-res", "S_hope_u4_dec_e100"),
+                bench("S, HOPE, u4, stride-4 stem", "S_hope_u4_s4_e100"),
+                bench("S, HOPE, u4, encoder lr ×0.1", "S_hope_u4_sand_lr01_e100"),
+                bench("M, HOPE, u6", "M_hope_u6_sand_e100"), bench("M, scratch, u6", "M_scr_u6_sand_e100"),
+            ]}],
+        "result": [
+            "**HOPE init is not a consistent win at this size.** The pretrained core helps on the two datasets "
+            "with the most texture (FIVES vessels, ACDC), and is neutral or worse on the ultrasound sets.",
+            "**Uniform-k beats eviction.** Keeping a few neurons in every block preserves the pretrained "
+            "hierarchy; eviction empties whole stages.",
+            "**The sandwich high-resolution path is what makes FIVES work.** Upsampling stride-4 logits loses "
+            "most thin vessels.",
+        ],
+        "decision": [
+            "**CNN cores are near XTinyU-Net, not past it.** XTinyU-Net already shows tiny CNNs work, so "
+            "the CNN path has little headroom (the user's steer); the next effort goes to transformers "
+            "and cross-device tests.",
+        ],
+    },
+    {
+        "id": 2, "date": "2026-12-06", "title": "Repeat seed and target-dataset BN statistics",
+        "background": ["**Back to exp 1.** The S HOPE/scratch gap is about one point, near seed noise for 100-epoch runs."],
+        "hypotheses": [
+            {"verdict": "pending", "text": "The exp 1 gap between HOPE and scratch survives a second seed.",
+             "note": "Seed-1 runs on benchmark datasets cancelled in favour of the cross-device runs (exp 4)."},
+            {"verdict": "pending", "text": "Choosing the core from BN statistics measured on the target data (tbn) beats ImageNet BN statistics.",
+             "note": "Runs cancelled; config kept for later."},
+        ],
+        "setup": ["As exp 1; `tbn` re-estimates every BN layer's mean and variance on target patches before scoring."],
+        "tables": [{
+            "title": "Test Dice (%)", "cols": BENCH,
+            "rows": [bench("S, HOPE, u4", "S_hope_u4_sand_e100"),
+                     bench("S, HOPE, u4, target BN", "S_tbn_u4_sand_e100"),
+                     bench("M, HOPE, u6, target BN", "M_tbn_u6_sand_e100")]}],
+        "result": ["**Not run to completion.** Cancelled when the user redirected the work."],
+        "decision": ["**Seeds move to exp 4,** where repeats are needed anyway for the cross-device spread."],
+    },
+    {
+        "id": 3, "date": "2026-12-06", "title": "1000-epoch finals of the CNN cores (paused)",
+        "background": ["**Back to exp 1.** Planned as the paper-length runs for the four core sizes."],
+        "hypotheses": [],
+        "setup": ["1000 epochs; XS, S, M and M15 cores, HOPE and scratch. Paused after a few epochs: only the final "
+                  "method gets a 1000-epoch run, and none is final yet."],
+        "tables": [],
+        "result": ["**Paused, not finished.** No checkpoint was kept; a restart begins from scratch."],
+        "decision": ["**Restart only for the method that wins exp 4 or exp 5.**"],
+    },
+    {
+        "id": 4, "date": "2026-12-07", "title": "Cross-device generalisation: train on one device, test on the others",
+        "background": [
+            "**Why.** XTinyU-Net still loses many points on unseen ultrasound devices (monounetv2's datasets). "
+            "A core taken from a network pretrained on a million natural images might carry features that "
+            "transfer across devices better than features learned from one device.",
+        ],
+        "hypotheses": [
+            {"verdict": "pending", "text": "A HOPE core loses less Dice on held-out devices than the same core from scratch.",
+             "note": "Three seeds each."},
+            {"verdict": "pending", "text": "A HOPE core beats stock XTinyU-Net xtiny8 (100 ep) on the held-out devices.",
+             "note": "Three seeds each."},
+        ],
+        "setup": [
+            "100 epochs, fold 0. Train on GE Logiq 7 (BUS-BRA) or CardiacUDA (Echo). In-domain = the training "
+            "device's fold-0 validation split (shaded); the rest are every image of the other devices.",
+            "Scored as in monounetv2: largest connected component per class, sliding window with mirroring. "
+            "Each value is the mean over the seeds finished so far; the run count is in the Runs column.",
+            "S core = exp 1's S, HOPE, u4 (~20k params).",
+        ],
+        "tables": [
+            {"title": "BUS-BRA, trained on GE Logiq 7: Dice (%)", "cols": FAMILIES["Dataset081_BUSBRA_GE_Logiq_7"],
+             "train": "Dataset081_BUSBRA_GE_Logiq_7", "runs_col": True,
+             "rows": [xdev_ref("XTinyU-Net xtiny8, 1000 ep (monounetv2 run)", "nnUNetTrainer__nnUNetPlans__2d_xtiny8"),
+                      xdev("XTinyU-Net xtiny8", NN_REPS, None),
+                      xdev("S core, HOPE", OURS_REPS("S_hope_u4_sand_e100"), None),
+                      xdev("S core, scratch", OURS_REPS("S_scr_u4_sand_e100"), None)]},
+            {"title": "Echo, trained on CardiacUDA: Dice (%)", "cols": FAMILIES["Dataset089_Echo_CardiacUDA"],
+             "train": "Dataset089_Echo_CardiacUDA", "runs_col": True,
+             "rows": [xdev_ref("XTinyU-Net xtiny8, 1000 ep (monounetv2 run)", "nnUNetTrainer__nnUNetPlans__2d_xtiny8"),
+                      xdev("XTinyU-Net xtiny8", NN_REPS, None),
+                      xdev("S core, HOPE", OURS_REPS("S_hope_u4_sand_e100"), None),
+                      xdev("S core, scratch", OURS_REPS("S_scr_u4_sand_e100"), None)]},
+        ],
+        "result": ["**Running.** Seeds 0 and 1 are training; seed 2 follows on each card."],
+        "decision": [],
+    },
+    {
+        "id": 5, "date": "2026-12-07", "title": "HOPE for transformers: compress DINOv3 ViT-S/16 into XTinyFormer",
+        "background": [
+            "**Why.** XTinyFormer (XTinyU-Net's transformer sibling) drops steeply as it shrinks: XT-12 is far below "
+            "XT-48, while tiny CNNs hold up. A good initialisation is where a pretrained model could help most.",
+            "**Method.** Fold LayerNorm and LayerScale into the linear layers and centre every residual write, so "
+            "the residual stream can be rotated freely (SliceGPT). Read it through its top PCA directions on target "
+            "patches, keep the 3 heads with the most output energy (each value/output map cut to its best "
+            "low-rank fit under the input covariance), and keep the MLP neurons with the highest HOPE capacity "
+            "`‖w_out‖·std(GELU(h))`, folding the mean of everything dropped into biases. RoPE periods are kept "
+            "exactly by choosing a subset of the teacher's frequencies.",
+        ],
+        "hypotheses": [
+            {"verdict": "pending", "text": "A HOPE-compressed init beats XTinyFormer from scratch at every size.",
+             "note": "Largest gain expected at XT-12."},
+            {"verdict": "pending", "text": "The HOPE choice of directions, heads and neurons matters, not only the pretrained weights.",
+             "note": "Control: the same mapping with random directions, heads and neurons."},
+        ],
+        "setup": [
+            "XTinyFormer recipe unchanged (AdamW 3e-4, warmup, drop path 0.2, 100 epochs); only the encoder's "
+            "initial weights differ. Fold-0 validation Dice, as XTinyFormer reports.",
+            "Inits use 128 training images per dataset. Teacher: DINOv3 ViT-S/16 (21.6M params).",
+        ],
+        "tables": [
+            {"title": f"{size}: validation Dice (%)", "cols": VIT_DS,
+             "rows": [xtf("Scratch (XTinyFormer's run)", size), vit("Scratch (rerun)", size, "scratch"),
+                      vit("HOPE init", size, "hope"), vit("Random-choice init", size, "random")]}
+            for size in ("XT-12", "XT-24", "XT-48")
+        ] + [
+            {"title": "Init diagnostics: cosine between student and teacher final features", "cols": VIT_DS,
+             "metric": "cos", "rows": [init_diag(f"{size}, {mode}", size, mode)
+                                        for size in ("XT-12", "XT-24", "XT-48") for mode in ("hope", "random")]},
+        ],
+        "result": ["**Running.** Inits are built; training is queued behind exp 4 on all six GPUs."],
+        "decision": [],
+    },
+]
+
+
+def mean_dice_csv(path, col="dice"):
+    vals = []
+    with open(path) as f:
+        for r in csv.DictReader(f):
+            try:
+                v = float(r[col])
+            except (TypeError, ValueError):
+                continue
+            if v == v:
+                vals.append(v)
+    return 100 * statistics.mean(vals) if vals else None
+
+
+def xdev_value(run_dir, test):
+    p = os.path.join(run_dir, "fold_0", "xdev", test, "results.csv")
+    if not os.path.exists(p):
+        return None
+    with open(p) as f:
+        for r in csv.DictReader(f):
+            if r["class_name"] == "mean":
+                return 100 * float(r["dice"])
+    return None
+
+
+def run_status(run_dir, epochs=100):
+    """'queued', 'evaluating' or 'training… <time left>' from the run's newest training log."""
+    if not os.path.isdir(run_dir):
+        return "queued"
+    if os.path.exists(os.path.join(run_dir, "fold_0", "checkpoint_final.pth")):
+        return "evaluating"
+    logs = sorted(glob.glob(os.path.join(run_dir, "fold_0", "training_log_*.txt")))
+    if not logs:
+        return "queued"
+    text = open(logs[-1]).read()
+    done = len(re.findall(r"Epoch time", text))
+    times = [float(t) for t in re.findall(r"Epoch time: ([\d.]+) s", text)]
+    if not times:
+        return "training…"
+    left = (epochs - done) * statistics.mean(times[-10:]) / 3600
+    return f"training… {left:.1f} h left" if left >= 1 else f"training… {left * 60:.0f} min left"
+
+
+def best_status(dirs):
+    """Status of the repeat nearest to finishing."""
+    states = [run_status(d) for d in dirs]
+    for prefix in ("evaluating", "training… ", "training…"):
+        hits = [s for s in states if s.startswith(prefix)]
+        if hits:
+            if prefix == "training… ":
+                return min(hits, key=lambda s: float(s.split()[1]) * (60 if s.endswith("h left") else 1))
+            return hits[0]
+    return "queued"
+
+
+def xtiny_params(train):
+    p = os.path.join(XT_NN, train, "nnUNetTrainer__nnUNetPlans__2d_xtiny8", "model_stats.json")
+    return json.load(open(p))["num_parameters"] if os.path.exists(p) else None
+
+
+def vit_dir(ds, cfg, init):
+    return os.path.join(VIT, ds, f"nnUNetTrainerXTF_{cfg}_{init}__nnUNetPlans__2d")
+
+
+def init_diags():
+    out = {}
+    p = os.path.join(HOPE, "vit", "inits", "diag.json")
+    for name, d in (json.load(open(p)) if os.path.exists(p) else {}).items():
+        m = re.match(r"(Dataset\d+_.+)_(XT-\d+)_(hope|random)\.pt$", name)
+        if m:
+            out[(m[1], m[2], m[3])] = d
+    return out
+
+
+def fill_row(row, table, data, xtf_rows, diags):
+    cells, n_runs, params, flops = {}, None, None, None
+    kind = row["kind"]
+    if kind == "bench":
+        for ds in table["cols"]:
+            r = next((r for r in data["runs"] if r["dataset"] == ds and r["id"] == row["config"]), None)
+            if r is None:
+                cells[ds] = {"text": "–"}
+            elif r["dice"] is not None:
+                cells[ds] = {"v": r["dice"]}
+            else:
+                cells[ds] = {"text": {"training": "training…", "stopped": "stopped"}.get(r["status"], r["status"])}
+            if r is not None and ds == table["cols"][0]:
+                params, flops = r.get("params"), r.get("flops")
+    elif kind == "xdev":
+        train = table["train"]
+        dirs = [os.path.join(root, train, name) for root, name in row["roots"]]
+        done = [d for d in dirs if os.path.exists(os.path.join(d, "fold_0", "xdev", ".done"))]
+        n_runs = len(done)
+        for test in table["cols"]:
+            vals = [v for v in (xdev_value(d, test) for d in done) if v is not None]
+            cells[test] = {"v": statistics.mean(vals)} if vals else {"text": "–" if done else best_status(dirs)}
+        sp = next((os.path.join(d, "model_summary.json") for d in dirs if os.path.exists(os.path.join(d, "model_summary.json"))), None)
+        if sp:
+            params = json.load(open(sp))["params_total"]
+        if params is None:
+            params = xtiny_params(table["train"])
+    elif kind == "xdev_ref":
+        params = xtiny_params(table["train"])
+        run_dir = os.path.join(XT_NN, table["train"], row["run"])
+        for test in table["cols"]:
+            p = os.path.join(run_dir, "fold_0", "test", test, "metrics.csv")
+            v = mean_dice_csv(p) if os.path.exists(p) else None
+            cells[test] = {"v": v} if v is not None else {"text": "–"}
+        n_runs = 1
+    elif kind == "vit":
+        for ds in table["cols"]:
+            d = vit_dir(ds, row["cfg"], row["init"])
+            p = os.path.join(d, "fold_0", "validation", "summary.json")
+            if os.path.exists(p):
+                cells[ds] = {"v": 100 * json.load(open(p))["foreground_mean"]["Dice"]}
+            else:
+                cells[ds] = {"text": run_status(d)}
+    elif kind == "xtf":
+        for ds in table["cols"]:
+            r = xtf_rows.get((XTF_NAME.get(ds), row["cfg"]))
+            cells[ds] = {"v": 100 * float(r["dice"])} if r else {"text": "–"}
+            if r and params is None:
+                params = int(r["params_total"])
+    elif kind == "init":
+        for ds in table["cols"]:
+            d = diags.get((ds, row["cfg"], row["mode"]))
+            c = d.get("cosine_to_teacher") if d else None
+            cells[ds] = {"v": c, "fmt": "2"} if c is not None else {"text": "–"}
+    return {"label": row["label"], "ref": row.get("ref", False), "params": params, "flops": flops,
+            "n_runs": n_runs, "cells": cells}
+
+
+def main():
+    data = json.load(open(os.path.join(OUT, "data_full.json")))
+    xtf_rows = {}
+    with open(os.path.join(PROJECTS, "xtinyformer", "results", "comparison.csv")) as f:
+        for r in csv.DictReader(f):
+            xtf_rows[(r["dataset"], r["config"])] = r
+    diags = init_diags()
+    entries = []
+    for exp in EXPERIMENTS:
+        tables = []
+        for t in exp["tables"]:
+            rows = [fill_row(r, t, data, xtf_rows, diags) for r in t["rows"]]
+            tables.append({"title": t["title"], "cols": [SHORT.get(c, c) for c in t["cols"]],
+                           "keys": t["cols"], "in_domain": t.get("train"), "metric": t.get("metric", "dice"),
+                           "runs_col": t.get("runs_col", False), "rows": rows})
+        entries.append({**{k: exp[k] for k in ("id", "date", "title", "background", "hypotheses", "setup",
+                                                 "result", "decision")}, "tables": tables})
+    json.dump({"entries": entries}, open(os.path.join(OUT, "log.json"), "w"))
+    print(f"{len(entries)} log entries")
+
+
+if __name__ == "__main__":
+    main()
