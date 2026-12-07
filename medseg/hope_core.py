@@ -97,6 +97,13 @@ def _out_norm(cols):
     return np.sqrt(sum(np.sum(k.astype(np.float64) ** 2, axis=(0, 1, 3)) for _, k in cols))
 
 
+def _save_atomic(obj, path):
+    # Concurrent runs share the cache; a reader must never see a half-written file.
+    tmp = f"{path}.{os.getpid()}.tmp"
+    torch.save(obj, tmp)
+    os.replace(tmp, path)
+
+
 def ambient_scores(w):
     """Capacity score and post-ReLU mean of every ambient channel of the stem and of each stage."""
     scores, means = {}, {}
@@ -308,14 +315,26 @@ def uniform_core(w_restricted, depth, k):
 
 
 def build_core(ambient, depth, budget, mode="hope", seed=0, in_ch=1, cache_dir=None, weights_path=None,
-               evict=True, uniform_k=None):
+               evict=True, uniform_k=None, target_dataset=None):
     """Returns (spec, torch state dict, info) of the largest HOPE core within `budget` encoder params.
 
     With evict=False HOPE may only prune and merge: blocks thin out instead of disappearing.
+    With `target_dataset`, the BN running statistics are first re-measured on that dataset's
+    training images (see `target_bn`), so every capacity is evaluated on target data.
     """
     weights_path = weights_path or os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                                 "resnet50_imagenet1k_v1.pth")
     sd = torch.load(weights_path, map_location="cpu")
+    if target_dataset:
+        stats_cache = os.path.join(cache_dir, f"bnstats_{target_dataset}_in{in_ch}.pt") if cache_dir else None
+        if stats_cache and os.path.exists(stats_cache):
+            sd = torch.load(stats_cache)
+        else:
+            from target_bn import target_bn_state
+            sd = target_bn_state(weights_path, target_dataset, in_ch)
+            if stats_cache:
+                os.makedirs(cache_dir, exist_ok=True)
+                _save_atomic(sd, stats_cache)
     w = torchvision_to_keras(sd)
     widths = {s: ambient[s - 1] for s in range(1, depth + 1)}
     amb_mode = "random" if mode == "random" else "hope"
@@ -333,6 +352,7 @@ def build_core(ambient, depth, budget, mode="hope", seed=0, in_ch=1, cache_dir=N
 
     tag = f"a{'-'.join(map(str, ambient[:depth]))}_d{depth}_{amb_mode}{seed if amb_mode == 'random' else ''}"
     tag += "" if evict else "_noevict"
+    tag += f"_t{target_dataset}" if target_dataset else ""
     cache = os.path.join(cache_dir, f"curriculum_{tag}.pt") if cache_dir else None
     if cache and os.path.exists(cache):
         blob = torch.load(cache, weights_only=False)
@@ -349,7 +369,7 @@ def build_core(ambient, depth, budget, mode="hope", seed=0, in_ch=1, cache_dir=N
         logging.info("HOPE encode %s: %d steps in %.1fs", tag, len(curriculum), time.time() - t0)
         if cache:
             os.makedirs(cache_dir, exist_ok=True)
-            torch.save({"compressed": compressed, "curriculum": curriculum}, cache)
+            _save_atomic({"compressed": compressed, "curriculum": curriculum}, cache)
 
     total = len(curriculum)
 

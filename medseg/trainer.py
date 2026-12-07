@@ -14,6 +14,7 @@ The run is described by a JSON config whose path is in HOPE_RUN_CONFIG:
   budget      encoder parameter budget handed to `hope_core.build_core`
   evict       allow HOPE's block evictions
   uniform_k   instead of the curriculum, keep the k highest-capacity neurons of every block
+  target_bn   measure the BN statistics HOPE reads on this dataset's training images
   width       decoder width
   hires       "s4", "dec" or "sand" (see `model.TinyUperNet`)
   epochs      training epochs
@@ -85,7 +86,8 @@ class HopeCoreTrainer(nnUNetTrainer):
         spec, state, info = hope_core.build_core(
             cfg["ambient"], cfg["depth"], cfg["budget"], mode=mode, seed=cfg["seed"],
             in_ch=num_input_channels, cache_dir=CORE_DIR, evict=cfg["evict"],
-            uniform_k=cfg.get("uniform_k"))
+            uniform_k=cfg.get("uniform_k"),
+            target_dataset=self.plans_manager.dataset_name if cfg.get("target_bn") else None)
         torch.manual_seed(cfg["seed"])
         net = SegNet(spec, num_input_channels, num_output_channels, cfg["width"], cfg["hires"],
                      enable_deep_supervision)
