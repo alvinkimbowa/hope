@@ -1,0 +1,2 @@
+configs/round2/S_tbn_u4_sand_e100.json 301
+configs/round2/S_scr_u4_sand_s1_e100.json 301

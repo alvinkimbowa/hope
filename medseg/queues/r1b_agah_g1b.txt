@@ -1,0 +1,2 @@
+configs/round1/S_hope_u4_dec_e100.json 302
+configs/round2/M_tbn_u6_sand_e100.json 302

@@ -1,0 +1,17 @@
+{
+ "name": "F_M15_scr_e1000",
+ "epochs": 1000,
+ "init": "scratch",
+ "ambient": [
+  16,
+  32,
+  48,
+  64,
+  96
+ ],
+ "depth": 4,
+ "width": 15,
+ "budget": 20000,
+ "hires": "sand",
+ "uniform_k": 6
+}

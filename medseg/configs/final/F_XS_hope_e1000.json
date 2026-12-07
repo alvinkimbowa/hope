@@ -1,0 +1,17 @@
+{
+ "name": "F_XS_hope_e1000",
+ "epochs": 1000,
+ "init": "hope",
+ "ambient": [
+  12,
+  12,
+  16,
+  24,
+  48
+ ],
+ "depth": 4,
+ "width": 6,
+ "budget": 10000,
+ "hires": "sand",
+ "uniform_k": 4
+}
