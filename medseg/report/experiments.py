@@ -373,8 +373,8 @@ EXPERIMENTS.append({
     "hypotheses": [
         {"verdict": "holds", "text": "A random-choice compressed DINOv3 init beats scratch on BUS-BRA at XT-12 and XT-48 too.",
          "note": "Every compressed-init run beats every scratch run at both sizes."},
-        {"verdict": "pending", "text": "The same holds on BraTS at XT-24.",
-         "note": "After two runs each: one draw level with scratch, one above. A third of each is running."},
+        {"verdict": "fails", "text": "The same holds on BraTS at XT-24.",
+         "note": "Three runs each: the init's runs scatter around a tight scratch cluster, same mean."},
     ],
     "setup": ["As exp 5. Each random-choice run uses a new random draw."],
     "tables": [
@@ -403,7 +403,7 @@ EXPERIMENTS.append({
         "of either arm.",
         "**At XT-48 HOPE's choice and random choice are level;** at XT-12 HOPE's choice falls below scratch.",
         "**ACDC at XT-12 shows no separation;** FIVES is worse with any pretrained init at XT-24 (both scratch "
-        "runs above all four pretrained runs); Echo is flat.",
+        "runs above all four pretrained runs); Echo is flat; BraTS shows no gain.",
     ],
     "decision": [
         "**Candidate method: compress DINOv3 into XTinyFormer with a random choice.** Check that its gain "
@@ -419,16 +419,24 @@ EXPERIMENTS.append({
         "candidate method gets the full schedule.",
     ],
     "hypotheses": [
-        {"verdict": "pending", "text": "The random-choice compressed init still beats scratch after 1000 epochs.",
-         "note": "XT-24, ACDC and BUS-BRA, one run each."},
+        {"verdict": "holds", "text": "The random-choice compressed init still beats scratch after 1000 epochs.",
+         "note": "Ahead on both datasets; one run per arm, so the size of the gap is uncertain."},
     ],
     "setup": ["As exp 5 with 1000 epochs (warmup scaled with it). Random-choice init: draw 1 of exp 8."],
     "tables": [
         {"title": "XT-24, 1000 epochs: validation Dice (%)", "cols": ["Dataset306_ACDC", "Dataset301_busbra"],
          "rows": [vit("Scratch", "XT-24", "scratch_e1000"), vit("Random-choice init", "XT-24", "random_e1000")]},
     ],
-    "result": ["**Running.**"],
-    "decision": [],
+    "result": [
+        "**The gain survives full training on both datasets.** On BUS-BRA it shrinks from its 100-epoch size; on "
+        "ACDC, where 100 epochs could not separate the arms, it is larger at 1000.",
+        "**Longer training matters far more than the init:** both arms gain several times more from 1000 epochs "
+        "than the init adds. XT-24 still trails XTinyU-Net tiny8 on ACDC.",
+    ],
+    "decision": [
+        "**Open for review:** repeat the 1000-epoch pair (one run each so far), and whether to extend it to XT-12 "
+        "and XT-48 or to the cross-device datasets.",
+    ],
 })
 
 
