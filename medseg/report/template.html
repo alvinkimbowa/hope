@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HOPE cores vs XTinyU-Net</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a lab report from a graphics desk; the finding first, exact numbers underneath.
+   IDEA: a size/accuracy map, one panel per dataset, with the XTinyU-Net target as crosshairs.
+   PICTURE: Dice vs parameters small multiples; the win quadrant (fewer params, higher Dice) is tinted.
+   COLOUR and TYPE: white / night ink, metro blue for HOPE init, amber for scratch, black for XTinyU-Net, red for the target. Figtree.
+   LAYOUT: finding band, panels, dataset switcher driving table, boxes, curves; method and caveats last. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1116);--ink:light-dark(#111418,#e8ebf0);--mute:light-dark(#5b6470,#9aa3ae);--line:light-dark(#e3e6ea,#262b33);--soft:light-dark(#f4f6f8,#161a21);
+--hope:#0a5cff;--scr:#e69500;--xt:light-dark(#111418,#e8ebf0);--ref:#e6261f;--win:light-dark(rgba(0,160,90,.08),rgba(0,160,90,.14));--other:#7a8794}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip;transition:margin-right .2s}
+.band{padding:clamp(24px,3.5vw,56px) max(5vw,16px);max-width:1340px;margin:auto}
+h1{font-size:clamp(28px,3.6vw,44px);line-height:1.08;font-weight:800;margin:0 0 12px;text-wrap:balance;max-width:30ch}
+h2{font-size:24px;line-height:1.2;margin:0 0 6px;font-weight:800;text-wrap:balance}
+p{max-width:72ch}.mute{color:var(--mute)}.small{font-size:14px}
+.kpis{display:flex;flex-wrap:wrap;gap:10px 28px;margin:18px 0 4px}
+.kpi b{display:block;font-size:26px;line-height:1.1}.kpi span{font-size:13px;color:var(--mute)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:18px;margin-top:18px}
+.panel{border-top:3px solid var(--ink);padding-top:8px}.panel h3{margin:0;font-size:16px}
+.fig{position:relative;min-height:260px}.fig>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;margin-top:12px;color:var(--mute)}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 14px;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:5}
+.tabs button,.seg button{font:600 15px Figtree,sans-serif;min-height:44px;padding:0 16px;border-radius:22px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.tabs button[aria-pressed=true],.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible{outline:3px solid var(--hope);outline-offset:2px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{font-size:13px;color:var(--mute);font-weight:600}th:first-child,td:first-child{text-align:left;white-space:normal}
+td .d{color:var(--mute);font-size:13px;margin-left:4px}tr.ref td{background:var(--soft)}
+td b{font-weight:800}td u{text-decoration-thickness:2px;text-underline-offset:3px}
+.tag{display:inline-block;font-size:12px;padding:1px 7px;border-radius:9px;background:var(--soft);color:var(--mute);margin-left:6px}
+.sw{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px}
+.seg{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}
+#pop{position:fixed;pointer-events:none;background:var(--bg);border:1px solid var(--line);box-shadow:0 8px 28px rgba(0,0,0,.18);padding:8px;border-radius:8px;z-index:30;display:none;font-size:13px;max-width:min(92vw,560px)}
+#pop .row{display:flex;gap:4px;flex-wrap:wrap;margin-top:6px}#pop canvas{width:96px;height:auto;border-radius:3px;background:#000}
+#side{position:fixed;top:0;right:0;bottom:0;width:min(46vw,760px);background:var(--bg);border-left:1px solid var(--line);z-index:40;overflow:auto;padding:16px 18px;display:none}
+#side.open{display:block}body.side{margin-right:min(46vw,760px)}
+#side .cv{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin-top:12px}
+#side figure{margin:0}#side canvas{width:100%;height:auto;border-radius:4px;background:#000;display:block}#side figcaption{font-size:13px;color:var(--mute);margin-top:3px}
+#side .x{float:right;min-width:44px;min-height:44px;font-size:22px;border:0;background:none;color:var(--ink);cursor:pointer}
+.key{display:flex;gap:16px;font-size:13px;color:var(--mute);flex-wrap:wrap;margin-top:6px}.key i{display:inline-block;width:14px;height:10px;margin-right:5px;vertical-align:-1px}
+details{margin-top:10px}summary{cursor:pointer;font-weight:600}
+ul{padding-left:20px;max-width:78ch}li{margin:4px 0}
+@media(max-width:820px){#side{width:100%}body.side{margin-right:0}}
+@media(max-width:600px){table{font-size:13px}.fig{min-height:230px}}
+@media(prefers-reduced-motion:reduce){body{transition:none}}
+</style>
+</head>
+<body>
+<section class="band">
+  <h1 id="finding">Loading results…</h1>
+  <p id="sub" class="mute"></p>
+  <div class="kpis" id="kpis"></div>
+  <div class="grid" id="panels"></div>
+  <div class="legend">
+    <span><i style="background:var(--hope)"></i>HOPE core, ImageNet init</span>
+    <span><i style="background:var(--scr)"></i>same network, random init</span>
+    <span><i style="background:var(--other)"></i>other HOPE variants</span>
+    <span><i style="background:var(--xt)"></i>XTinyU-Net widths</span>
+    <span><i style="background:var(--ref)"></i>target configuration</span>
+    <span>Large marks: 1000 epochs · small: 100 · hollow: still training · tinted corner: fewer parameters and higher Dice than the target</span>
+  </div>
+</section>
+
+<section class="band" id="detail">
+  <h2>Per dataset</h2>
+  <div class="tabs" id="tabs" role="group" aria-label="Dataset"></div>
+  <p id="dsnote" class="mute small"></p>
+  <div class="scroll"><table id="tbl"></table></div>
+
+  <h2 style="margin-top:34px">Per-case test Dice</h2>
+  <p class="mute small">One dot per test case. Line: median, diamond: mean, dashed: the target's mean. Hover a dot to see that case for every model, click to keep it open in the side viewer.</p>
+  <div class="fig" id="boxfig" style="min-height:380px"><svg id="box"></svg></div>
+
+  <h2 style="margin-top:34px">Training curves</h2>
+  <div class="seg" id="epsel" role="group" aria-label="Training length"></div>
+  <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr))">
+    <div><h3 class="small">Validation pseudo Dice (EMA, %)</h3><div class="fig"><svg id="cdice"></svg></div></div>
+    <div><h3 class="small">Validation loss</h3><div class="fig"><svg id="cval"></svg></div></div>
+    <div><h3 class="small">Training loss</h3><div class="fig"><svg id="ctrain"></svg></div></div>
+  </div>
+  <div class="legend" id="clegend"></div>
+</section>
+
+<section class="band">
+  <h2>What was tested</h2>
+  <ul id="hyp"></ul>
+  <h2 style="margin-top:28px">Method</h2>
+  <ul>
+    <li><b>Encoder.</b> torchvision ResNet-50 (ImageNet-1k v1) compressed with HOPE's capacity estimates (rank-1 neuron operators, Gaussian surrogate from BN γ, β). Residual-stream channels are chosen by capacity; inside each bottleneck the k highest-capacity neurons are kept (<i>u4</i>, <i>u6</i>), or HOPE's own prune/merge/evict curriculum is run to a parameter budget (<i>ev</i>). Stages 1–4 (strides 4–16) are kept. A single-channel input gets the RGB stem filters' mean.</li>
+    <li><b>Decoder.</b> UperNet scaled down (PPM, FPN, fusion at stride 4; width 6–16), then two learned ×2 stages. <i>sand</i>: these stages take skips from a small conv branch over the image at strides 1 and 2 (the fm_adaptation sandwich); <i>dec</i>: same stages without image skips; <i>s4</i>: bilinear upsampling of stride-4 logits.</li>
+    <li><b>Training.</b> nnU-Net v2 default trainer (SGD 0.01, Nesterov, poly, Dice+CE, deep supervision, 250 iterations per epoch, its augmentation), 2d configuration, fold 0. Only the network differs from an XTinyU-Net run. <i>random init</i> is the identical network with He initialisation.</li>
+    <li><b>Test.</b> imagesTs predicted with nnU-Net's sliding window (step 0.5, Gaussian, mirroring) and scored by the XTinyU-Net paper's own code (nntinyunet_orig/inference.py, MONAI Dice per case over foreground classes or BraTS regions, averaged over cases). XTinyU-Net numbers are that paper's runs, read from its results tree.</li>
+    <li><b>Parameters</b> include deep-supervision heads for both families. <b>FLOPs</b> are 2 × torchprofile MACs for one patch of the dataset's 2d patch size (shown above each table), the XTinyU-Net convention.</li>
+  </ul>
+  <h2 style="margin-top:28px">Caveats</h2>
+  <ul id="cav">
+    <li>One fold and one seed per configuration; at 100 epochs, differences under about 0.5 points are within run-to-run noise.</li>
+    <li>XTinyU-Net's 1000-epoch per-case Dice for the BUS-BRA and Echo targets was recomputed from their saved test predictions with the same scorer, and the means match the published 90.64% and 92.31% exactly. For the ACDC and BraTS targets the saved predictions come from a different evaluation than the published number (they score 92.39% and cover 129 of 504 cases), so those targets have no box.</li>
+    <li>The XTinyU-Net width was chosen on these datasets by its authors; the HOPE sizes were set once per dataset to fall just under the target's parameter count, without tuning on test.</li>
+  </ul>
+</section>
+
+<div id="pop"></div>
+<aside id="side" aria-label="Case viewer"></aside>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const NAMES={Dataset301_busbra:'BUS-BRA',"Dataset302_EchoNet-Dynamic":'EchoNet',Dataset309_FIVES:'FIVES',Dataset306_ACDC:'ACDC',Dataset137_BraTS2021:'BraTS'};
+const pct=x=>x==null?'–':x.toFixed(1)+'%';
+const kfmt=n=>n==null?'–':n>=1e6?(n/1e6).toFixed(2)+'M':(n/1e3).toFixed(1)+'k';
+const gfmt=n=>n==null?'–':(n/1e9).toFixed(2)+' G';
+const dpc=(a,b)=>a==null||b==null?'':a===b?'±0%':`${a>b?'+':'−'}${Math.abs(100*(a-b)/b).toFixed(0)}%`;
+let D,cur,epochs='1000';const thumbs={};
+
+function describe(r){
+  if(r.family==='xtiny'){const c=r.id.split(':')[1].split('@')[0].slice(3);return {name:`XTinyU-Net ${c}`,col:'var(--xt)'}}
+  const c=r.config||{},n=r.id,size=(n.match(/^(?:F_)?(XS|M15|M|S)_/)||[])[1]||'?';
+  const init=c.init==='scratch'?'random init':c.init==='random_select'?'random ImageNet neurons':c.target_bn?'HOPE, target BN':'HOPE init';
+  const ex=[];if(c.uniform_k)ex.push(`top-${c.uniform_k}`);else ex.push('HOPE curriculum');
+  if(c.hires&&c.hires!=='sand')ex.push(c.hires==='s4'?'no hi-res stages':'hi-res decoder only');
+  if(c.enc_lr_mult&&c.enc_lr_mult!=1)ex.push(`encoder lr ×${c.enc_lr_mult}`);if(c.seed)ex.push(`seed ${c.seed}`);
+  const main=c.uniform_k&&(!c.hires||c.hires==='sand')&&!(c.enc_lr_mult&&c.enc_lr_mult!=1)&&!c.target_bn;
+  const col=!main?'var(--other)':c.init==='scratch'?'var(--scr)':c.init==='hope'?'var(--hope)':'var(--other)';
+  return {name:`HOPE-${size} · ${init}`,extra:ex.join(', '),col};
+}
+const refOf=ds=>D.runs.find(r=>r.id===D.datasets.find(d=>d.id===ds).reference&&r.dataset===ds);
+const runsOf=ds=>D.runs.filter(r=>r.dataset===ds);
+const finalOf=(ds,init)=>runsOf(ds).find(r=>r.epochs===1000&&r.family==='ours'&&r.config.init===init);
+
+function headline(){
+  const rows=D.datasets.map(d=>{const ref=refOf(d.id),f=finalOf(d.id,'hope');return {d,ref,f}});
+  const done=rows.filter(x=>x.f&&x.f.dice!=null&&x.ref);
+  const wins=done.filter(x=>x.f.dice>x.ref.dice&&x.f.params<x.ref.params);
+  if(!done.length){
+    const ds=D.datasets.filter(d=>{const h=runsOf(d.id).find(r=>/^S_hope_u4_sand_e100$/.test(r.id)),s=runsOf(d.id).find(r=>/^S_scr_u4_sand_e100$/.test(r.id));return h&&s&&h.dice!=null&&s.dice!=null});
+    const diffs=ds.map(d=>{const h=runsOf(d.id).find(r=>r.id==='S_hope_u4_sand_e100'),s=runsOf(d.id).find(r=>r.id==='S_scr_u4_sand_e100');return `${NAMES[d.id]} ${(h.dice-s.dice>=0?'+':'−')+Math.abs(h.dice-s.dice).toFixed(1)}`});
+    const dv=ds.map(d=>runsOf(d.id).find(r=>r.id==='S_hope_u4_sand_e100').dice-runsOf(d.id).find(r=>r.id==='S_scr_u4_sand_e100').dice);
+    const better=dv.filter(v=>v>=0.5).length,worse=dv.filter(v=>v<=-0.5).length,same=dv.length-better-worse;
+    const parts=[better&&`clearly better on ${better}`,same&&`within noise on ${same}`,worse&&`worse on ${worse}`].filter(Boolean);
+    $('#finding').textContent=`The 1000-epoch comparison with XTinyU-Net is still training; at 100 epochs a HOPE-compressed ImageNet encoder is, against the same network from scratch, ${parts.join(', ')} of ${dv.length} datasets.`;
+    $('#sub').textContent=`HOPE init minus random init, same ~19–21k-parameter network, 100 epochs, test Dice: ${diffs.join(', ')} points.`;
+  }else{
+    const pend=rows.length-done.length;
+    $('#finding').textContent=`A HOPE-compressed ResNet-50 core beats the chosen XTinyU-Net with fewer parameters on ${wins.length} of ${done.length} finished dataset${done.length>1?'s':''}`+(wins.length?` (${wins.map(x=>NAMES[x.d.id]).join(', ')})`:'')+(pend?`; ${pend} still training.`:'.');
+    $('#sub').textContent=done.map(x=>`${NAMES[x.d.id]}: ${pct(x.f.dice)} with ${kfmt(x.f.params)} vs ${pct(x.ref.dice)} with ${kfmt(x.ref.params)}`).join(' · ');
+  }
+  $('#sub').textContent+=' — Test-split Dice (per case, averaged), nnU-Net 2d, fold 0.';
+  $('#kpis').innerHTML=rows.map(x=>{const f=x.f,ref=x.ref;const v=f&&f.dice!=null?pct(f.dice):'training…';
+    const dl=f&&f.dice!=null&&ref?`${f.dice>=ref.dice?'+':'−'}${Math.abs(f.dice-ref.dice).toFixed(1)} pts vs target`:(f?`epoch ${f.curves.dice.length} of 1000`:'');
+    return `<div class="kpi"><span>${esc(NAMES[x.d.id])} · HOPE final</span><b>${v}</b><span>${esc(dl)}</span></div>`}).join('');
+}
+
+function svgEl(s){return s}
+function scatter(svg,ds){
+  const W=svg.clientWidth,H=svg.clientHeight,m={l:40,r:10,t:10,b:30};
+  const rs=runsOf(ds).filter(r=>r.params&&(r.dice!=null||(r.epochs===1000&&r.status!=='stopped'))),ref=refOf(ds);
+  const withD=rs.filter(r=>r.dice!=null);
+  const lo=Math.min(...withD.map(r=>r.dice))-0.6,hi=Math.max(...withD.map(r=>r.dice))+0.6;
+  const pmin=Math.min(...rs.map(r=>r.params))*0.8,pmax=Math.max(...rs.map(r=>r.params))*1.25;
+  const x=p=>m.l+(Math.log(p)-Math.log(pmin))/(Math.log(pmax)-Math.log(pmin))*(W-m.l-m.r);
+  const y=d=>m.t+(hi-d)/(hi-lo)*(H-m.t-m.b);
+  let s='';
+  if(ref)s+=`<rect x="${m.l}" y="${m.t}" width="${x(ref.params)-m.l}" height="${y(ref.dice)-m.t}" fill="var(--win)"/>`;
+  const step=hi-lo>6?2:hi-lo>3?1:0.5;
+  for(let t=Math.ceil(lo/step)*step;t<=hi;t+=step)s+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)"/><text x="${m.l-6}" y="${y(t)+4}" text-anchor="end" font-size="12" fill="var(--mute)">${t.toFixed(step<1?1:0)}</text>`;
+  [3e3,1e4,3e4,1e5,3e5].filter(p=>p>pmin&&p<pmax).forEach(p=>s+=`<text x="${x(p)}" y="${H-10}" text-anchor="middle" font-size="12" fill="var(--mute)">${kfmt(p).replace('.0k','k')}</text><line x1="${x(p)}" x2="${x(p)}" y1="${H-m.b}" y2="${H-m.b+4}" stroke="var(--mute)"/>`);
+  if(ref)s+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y(ref.dice)}" y2="${y(ref.dice)}" stroke="var(--ref)" stroke-dasharray="4 3"/><line x1="${x(ref.params)}" x2="${x(ref.params)}" y1="${m.t}" y2="${H-m.b}" stroke="var(--ref)" stroke-dasharray="4 3"/>`;
+  const xt=withD.filter(r=>r.family==='xtiny'&&r.epochs===100&&!/xtiny8/.test(r.id)).sort((a,b)=>a.params-b.params);
+  if(xt.length>1)s+=`<polyline fill="none" stroke="var(--xt)" stroke-width="1.5" opacity=".5" points="${xt.map(r=>`${x(r.params)},${y(r.dice)}`).join(' ')}"/>`;
+  const order=r=>(r.family==='xtiny'?0:describe(r).col==='var(--other)'?1:2)+(r.epochs===1000?3:0);
+  rs.slice().sort((a,b)=>order(a)-order(b)).forEach(r=>{
+    const c=r===ref?'var(--ref)':describe(r).col,big=r.epochs===1000,rad=big?6.5:4;
+    const dy=r.dice!=null?y(r.dice):H-m.b-8;
+    const title=`${describe(r).name}${describe(r).extra?' ('+describe(r).extra+')':''} · ${r.epochs} ep · ${kfmt(r.params)} params · ${r.dice!=null?pct(r.dice):'training…'}`;
+    s+=`<circle cx="${x(r.params)}" cy="${dy}" r="${rad}" fill="${r.dice==null?'var(--bg)':c}" stroke="${c}" stroke-width="${r.dice==null?2:1}" ${r.family==='xtiny'&&!big?'opacity=".75"':''}><title>${esc(title)}</title></circle>`;
+  });
+  if(ref)s+=`<text x="${x(ref.params)+6}" y="${m.t+12}" font-size="12" fill="var(--ref)">target ${kfmt(ref.params)}</text>`;
+  s+=`<text x="${W-m.r}" y="${H-m.b-4}" text-anchor="end" font-size="11" fill="var(--mute)">params (log)</text>`;
+  svg.innerHTML=s;
+}
+function drawPanels(){
+  $('#panels').innerHTML=D.datasets.map(d=>`<div class="panel"><h3>${esc(NAMES[d.id])}</h3><div class="fig"><svg data-ds="${esc(d.id)}"></svg></div></div>`).join('');
+  document.querySelectorAll('#panels svg').forEach(s=>{const ro=new ResizeObserver(()=>scatter(s,s.dataset.ds));ro.observe(s)});
+}
+
+function tableRows(ds){
+  const ref=refOf(ds);
+  return runsOf(ds).filter(r=>r.status!=='stopped').sort((a,b)=>b.epochs-a.epochs||(a.family==='xtiny')-(b.family==='xtiny')||a.params-b.params);
+}
+function mark(rows,key,lowBetter){
+  const v=[...new Set(rows.map(r=>r[key]).filter(x=>x!=null))].sort((a,b)=>lowBetter?a-b:b-a);return x=>x==null?'':x===v[0]?'b':x===v[1]?'u':'';
+}
+function drawTable(ds){
+  const ref=refOf(ds),d=D.datasets.find(x=>x.id===ds),rows=tableRows(ds);
+  $('#dsnote').textContent=`Target: ${ref?describe(ref).name+' at 1000 epochs':'–'}. FLOPs for one ${d.patch.join('×')} patch, ${d.in_ch} input channel${d.in_ch>1?'s':''}. Changes are relative to the target.`;
+  const groups=[[1000,'1000 epochs'],[100,'100 epochs']];
+  let h='<thead><tr><th>Model</th><th>Params</th><th>FLOPs</th><th>Test Dice</th><th>HD95 (px/mm)</th></tr></thead><tbody>';
+  for(const [ep,lab] of groups){
+    const g=rows.filter(r=>r.epochs===ep);if(!g.length)continue;
+    const mp=mark(g,'params',1),mf=mark(g,'flops',1),md=mark(g,'dice',0),mh=mark(g,'hd95',1);
+    const w=(t,k)=>k?`<${k}>${t}</${k}>`:t;
+    h+=`<tr><td colspan="5" style="padding-top:16px;font-weight:800;border-bottom:2px solid var(--ink)">${lab}</td></tr>`;
+    h+=g.map(r=>{const de=describe(r);return `<tr class="${r===ref?'ref':''}"><td><span class="sw" style="background:${r===ref?'var(--ref)':de.col}"></span>${esc(de.name)}${de.extra?`<span class="tag">${esc(de.extra)}</span>`:''}${r===ref?'<span class="tag">target</span>':''}</td>
+      <td>${w(kfmt(r.params),mp(r.params))}<span class="d">${r===ref?'':dpc(r.params,ref&&ref.params)}</span></td>
+      <td>${w(gfmt(r.flops),mf(r.flops))}<span class="d">${r===ref?'':dpc(r.flops,ref&&ref.flops)}</span></td>
+      <td>${r.dice==null?`<span class="mute">${esc(r.status)}… ${r.status==='training'?'ep '+r.curves.dice.length:''}</span>`:w(pct(r.dice),md(r.dice))}${r.dice!=null&&ref&&r!==ref?`<span class="d">${r.dice>=ref.dice?'+':'−'}${Math.abs(r.dice-ref.dice).toFixed(1)}</span>`:''}</td>
+      <td>${r.hd95==null?'–':w(r.hd95.toFixed(2),mh(r.hd95))}</td></tr>`}).join('');
+  }
+  $('#tbl').innerHTML=h+'</tbody>';
+}
+
+function boxRuns(ds){
+  const rs=runsOf(ds).filter(r=>r.cases&&Object.keys(r.cases).length);
+  const keep=rs.filter(r=>r.epochs===1000||/^(S|M)_(hope|scr)_u\d_sand_e100$/.test(r.id)||(r.family==='xtiny'&&/tiny(8|16)@100/.test(r.id)));
+  return keep.sort((a,b)=>b.epochs-a.epochs||(a.family==='xtiny')-(b.family==='xtiny')||a.params-b.params);
+}
+let boxPts=[];
+function drawBox(){
+  const svg=$('#box'),ds=cur,W=svg.clientWidth,H=svg.clientHeight,rs=boxRuns(ds),ref=refOf(ds);
+  if(!rs.length){svg.innerHTML=`<text x="10" y="30" fill="var(--mute)">No per-case results yet.</text>`;return}
+  const m={l:40,r:10,t:10,b:W<520?70:56},all=rs.flatMap(r=>Object.values(r.cases));
+  const lo=Math.max(0,Math.min(...all)-2),hi=100,bw=(W-m.l-m.r)/rs.length;
+  const y=v=>m.t+(hi-v)/(hi-lo)*(H-m.t-m.b);let s='';boxPts=[];
+  for(let t=Math.ceil(lo/10)*10;t<=hi;t+=10)s+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)"/><text x="${m.l-6}" y="${y(t)+4}" text-anchor="end" font-size="12" fill="var(--mute)">${t}</text>`;
+  if(ref&&ref.cases)s+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y(ref.dice)}" y2="${y(ref.dice)}" stroke="var(--ref)" stroke-dasharray="5 4"/>`;
+  rs.forEach((r,i)=>{
+    const v=Object.entries(r.cases),vals=v.map(e=>e[1]).sort((a,b)=>a-b),q=p=>vals[Math.min(vals.length-1,Math.floor(p*(vals.length-1)))];
+    const cx=m.l+bw*(i+.5),c=r===ref?'var(--ref)':describe(r).col,hw=Math.min(bw*.32,40);
+    s+=`<rect x="${cx-hw}" y="${y(q(.75))}" width="${2*hw}" height="${Math.max(1,y(q(.25))-y(q(.75)))}" fill="none" stroke="${c}" stroke-width="1.5"/>`;
+    s+=`<line x1="${cx}" x2="${cx}" y1="${y(q(.75))}" y2="${y(q(1))}" stroke="${c}"/><line x1="${cx}" x2="${cx}" y1="${y(q(.25))}" y2="${y(q(0))}" stroke="${c}"/>`;
+    v.forEach(([id,d])=>{let h=0;for(const ch of id)h=(h*31+ch.charCodeAt(0))>>>0;const jx=cx+((h%1000)/1000-.5)*hw*1.6;boxPts.push({x:jx,y:y(d),id,r});
+      s+=`<circle cx="${jx.toFixed(1)}" cy="${y(d).toFixed(1)}" r="2.6" fill="${c}" opacity=".45"/>`});
+    s+=`<line x1="${cx-hw}" x2="${cx+hw}" y1="${y(q(.5))}" y2="${y(q(.5))}" stroke="${c}" stroke-width="3"/>`;
+    const mean=r.dice!=null?r.dice:vals.reduce((a,b)=>a+b,0)/vals.length;
+    s+=`<path d="M${cx},${y(mean)-6}l6,6l-6,6l-6,-6z" fill="var(--bg)" stroke="${c}" stroke-width="2"/>`;
+    const de=describe(r),lab=`${de.name.replace('XTinyU-Net ','XT ').replace(' · ',' ')}`;
+    s+=`<text x="${cx}" y="${H-m.b+16}" text-anchor="middle" font-size="${W<520?10:12}" fill="var(--ink)">${esc(W<520?lab.slice(0,12):lab)}</text><text x="${cx}" y="${H-m.b+31}" text-anchor="middle" font-size="11" fill="var(--mute)">${r.epochs} ep · ${kfmt(r.params)}</text>`;
+  });
+  svg.innerHTML=s;
+}
+async function loadThumbs(ds){
+  if(!(ds in thumbs))thumbs[ds]=fetch(`thumbs/${encodeURIComponent(ds)}.json`).then(r=>r.ok?r.json():{}).catch(()=>({}));
+  return thumbs[ds];
+}
+const COLS=[[0,0,0],[255,64,64],[40,200,90],[60,140,255]];
+function img(src){return new Promise(res=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>res(null);i.src=src})}
+async function drawCase(canvas,t,predSrc,thin){
+  const base=await img(t.img),gt=await img(t.gt),pr=predSrc?await img(predSrc):null;if(!base)return;
+  const w=base.width,h=base.height;canvas.width=w;canvas.height=h;const g=canvas.getContext('2d');
+  const read=im=>{const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');x.drawImage(im,0,0,w,h);return x.getImageData(0,0,w,h).data};
+  if(thin&&predSrc!==undefined){const L=read(pr||gt),o=g.createImageData(w,h);for(let i=0;i<w*h;i++){const v=L[4*i]>0?255:0;o.data.set([v,v,v,255],4*i)}g.putImageData(o,0,0);return}
+  g.drawImage(base,0,0,w,h);const o=g.getImageData(0,0,w,h),G=read(gt),P=pr?read(pr):null;
+  for(let i=0;i<w*h;i++){if(P){const l=Math.round(P[4*i]/64);if(l>0){const c=COLS[Math.min(l,3)];for(let k=0;k<3;k++)o.data[4*i+k]=o.data[4*i+k]*.5+c[k]*.5}}
+    const l=Math.round(G[4*i]/64);if(l>0){const xx=i%w,yy=(i/w)|0;let edge=false;for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1],[2,0],[-2,0],[0,2],[0,-2]]){const X=xx+dx,Y=yy+dy;if(X<0||Y<0||X>=w||Y>=h||Math.round(G[4*(Y*w+X)]/64)!==l){edge=true;break}}
+      if(edge)o.data.set([255,230,0],4*i)}}
+  g.putImageData(o,0,0);
+}
+function nearest(ev){const b=$('#box').getBoundingClientRect(),x=ev.clientX-b.left,y=ev.clientY-b.top;let best=null,bd=64;for(const p of boxPts){const d=(p.x-x)**2+(p.y-y)**2;if(d<bd){bd=d;best=p}}return best}
+const thinDs=ds=>ds==='Dataset309_FIVES';
+let popFor=null;
+async function showPop(p,ev){
+  const pop=$('#pop'),ds=cur,t=(await loadThumbs(ds))[p.id];
+  pop.style.display='block';pop.style.left=Math.min(ev.clientX+14,innerWidth-480)+'px';pop.style.top=Math.max(8,Math.min(ev.clientY+14,innerHeight-220))+'px';
+  if(popFor===p.id+p.r.id)return;popFor=p.id+p.r.id;
+  const rs=boxRuns(ds).filter(r=>t&&t.pred[r.id]);
+  pop.innerHTML=`<b>${esc(p.id)}</b> · ${esc(describe(p.r).name)} ${pct(p.r.cases[p.id])}<div class="row"></div><div class="mute">click to keep it open</div>`;
+  if(!t){pop.querySelector('.row').textContent='no images for this case';return}
+  const row=pop.querySelector('.row'),c0=document.createElement('canvas');row.append(c0);drawCase(c0,t,null,false);
+  for(const r of rs.slice(0,5)){const c=document.createElement('canvas');c.title=describe(r).name;row.append(c);drawCase(c,t,t.pred[r.id],thinDs(ds))}
+}
+async function openSide(id){
+  const ds=cur,t=(await loadThumbs(ds))[id],side=$('#side'),rs=boxRuns(ds);
+  side.classList.add('open');document.body.classList.add('side');
+  side.innerHTML=`<button class="x" aria-label="Close">×</button><h2>${esc(id)}</h2><p class="mute small">${esc(NAMES[ds])}${t&&t.slice!=null?' · slice '+t.slice:''} · `+rs.map(r=>`${esc(describe(r).name)} ${r.epochs} ep: ${pct(r.cases[id])}`).join(' · ')+`</p>
+  <div class="key">${thinDs(ds)?'<span>White: vessel mask (first panel: ground truth)</span>':'<span><i style="background:rgba(255,64,64,.6)"></i>prediction (50% fill)</span><span><i style="border:2px solid #ffe600"></i>ground truth outline</span>'}</div><div class="cv"></div>`;
+  side.querySelector('.x').onclick=closeSide;
+  const cv=side.querySelector('.cv');if(!t){cv.textContent='No images for this case.';return}
+  const add=(cap,src,thin)=>{const f=document.createElement('figure'),c=document.createElement('canvas'),fc=document.createElement('figcaption');fc.textContent=cap;f.append(c,fc);cv.append(f);drawCase(c,t,src,thin)};
+  add('Image',null,false);if(thinDs(ds))add('Ground truth',undefined,true);
+  for(const r of rs)if(t.pred[r.id])add(`${describe(r).name} · ${r.epochs} ep · ${pct(r.cases[id])}`,t.pred[r.id],thinDs(ds));
+}
+function closeSide(){$('#side').classList.remove('open');document.body.classList.remove('side')}
+
+function curve(svg,key,runs){
+  const W=svg.clientWidth,H=svg.clientHeight,m={l:44,r:10,t:8,b:24};
+  const vals=runs.flatMap(r=>r.curves[key]).filter(Number.isFinite);if(!vals.length){svg.innerHTML='';return}
+  const sorted=vals.slice().sort((a,b)=>a-b),lo=key==='ema'?Math.max(sorted[Math.floor(.05*sorted.length)]-3,0):sorted[Math.floor(.02*sorted.length)],hi=key==='ema'?Math.min(100,sorted[sorted.length-1]+1):sorted[Math.floor(.98*sorted.length)];
+  const E=Math.max(...runs.map(r=>r.epochs));const x=e=>m.l+e/E*(W-m.l-m.r),y=v=>m.t+(hi-Math.min(hi,Math.max(lo,v)))/(hi-lo||1)*(H-m.t-m.b);
+  let s='';for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4;s+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${m.l-6}" y="${y(v)+4}" text-anchor="end" font-size="11" fill="var(--mute)">${v.toFixed(key==='ema'?0:2)}</text>`}
+  s+=`<text x="${W-m.r}" y="${H-6}" text-anchor="end" font-size="11" fill="var(--mute)">epoch (of ${E})</text>`;
+  for(const r of runs){const a=r.curves[key];if(!a.length)continue;const st=Math.max(1,Math.floor(a.length/400));let p='';for(let i=0;i<a.length;i+=st)if(Number.isFinite(a[i]))p+=`${x(i).toFixed(1)},${y(a[i]).toFixed(1)} `;
+    const c=r===refOf(cur)?'var(--ref)':describe(r).col;s+=`<polyline fill="none" stroke="${c}" stroke-width="${r.epochs===1000?2:1.4}" opacity="${r.status==='training'?.9:.75}" ${r.family==='xtiny'?'stroke-dasharray="5 3"':''} points="${p}"><title>${esc(describe(r).name+' '+(describe(r).extra||''))}</title></polyline>`}
+  svg.innerHTML=s;
+}
+function curveRuns(){return runsOf(cur).filter(r=>String(r.epochs)===epochs&&r.curves.dice.length&&r.status!=='stopped')}
+function drawCurves(){
+  const rs=curveRuns();curve($('#cdice'),'ema',rs);curve($('#cval'),'val',rs);curve($('#ctrain'),'train',rs);
+  $('#clegend').innerHTML=rs.map(r=>{const de=describe(r);return `<span><i style="background:${r===refOf(cur)?'var(--ref)':de.col}"></i>${esc(de.name)}${de.extra?' ('+esc(de.extra)+')':''}${r.status==='training'?' — training, epoch '+r.curves.dice.length:''}</span>`}).join('')+'<span>dashed: XTinyU-Net</span>';
+}
+function hyp(){
+  const g=(ds,id)=>runsOf(ds).find(r=>r.id===id);
+  const diff=(a,b)=>{const out=[];for(const d of D.datasets){const A=g(d.id,a),B=g(d.id,b);if(A&&B&&A.dice!=null&&B.dice!=null)out.push(`${NAMES[d.id]} ${(A.dice-B.dice>=0?'+':'−')+Math.abs(A.dice-B.dice).toFixed(1)}`)}return out.length?out.join(', '):'not finished'};
+  const L=[
+    ['ImageNet weights help a tiny network (HOPE init vs random init, S, 100 ep)',diff('S_hope_u4_sand_e100','S_scr_u4_sand_e100')],
+    ['… and at the M size (64–66k, 100 ep)',diff('M_hope_u6_sand_e100','M_scr_u6_sand_e100')],
+    ['HOPE picks better neurons than chance (HOPE vs random ImageNet neurons, same widths)',diff('S_hope_u4_sand_e100','S_rsel_u4_sand_e100')],
+    ['Depth matters more than HOPE’s own budget curriculum (top-4 per block vs curriculum with block eviction)',diff('S_hope_u4_sand_e100','S_hope_ev_sand_e100')],
+    ['Full-resolution image skips are needed (sandwich vs decoder-only high-res stages)',diff('S_hope_u4_sand_e100','S_hope_u4_dec_e100')],
+    ['High-res stages help at all (sandwich vs stride-4 logits upsampled)',diff('S_hope_u4_sand_e100','S_hope_u4_s4_e100')],
+    ['A slower encoder keeps more of ImageNet (encoder lr ×0.1 vs ×1)',diff('S_hope_u4_sand_lr01_e100','S_hope_u4_sand_e100')],
+    ['Measuring BN statistics on the target data first changes HOPE’s choice for the better (M, target BN vs ImageNet BN)',diff('M_tbn_u6_sand_e100','M_hope_u6_sand_e100')],
+    ['Seed noise (seed 1 vs seed 0, HOPE init, S)',diff('S_hope_u4_sand_s1_e100','S_hope_u4_sand_e100')],
+  ];
+  $('#hyp').innerHTML=L.map(([h,v])=>`<li>${esc(h)}: <b>${esc(v)}</b> points of test Dice.</li>`).join('');
+}
+function select(ds){
+  cur=ds;document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.ds===ds));
+  drawTable(ds);drawBox();drawCurves();closeSide();$('#pop').style.display='none';
+}
+fetch('data.json').then(r=>r.json()).then(d=>{
+  D=d;headline();drawPanels();hyp();
+  $('#tabs').innerHTML=D.datasets.map(x=>`<button data-ds="${esc(x.id)}">${esc(NAMES[x.id])}</button>`).join('');
+  $('#tabs').onclick=e=>{const b=e.target.closest('button');if(b)select(b.dataset.ds)};
+  $('#epsel').innerHTML=['1000','100'].map(e=>`<button data-e="${e}" aria-pressed="${e===epochs}">${e} epochs</button>`).join('');
+  $('#epsel').onclick=e=>{const b=e.target.closest('button');if(!b)return;epochs=b.dataset.e;document.querySelectorAll('#epsel button').forEach(x=>x.setAttribute('aria-pressed',x===b));drawCurves()};
+  select(D.datasets[0].id);
+  const roBox=new ResizeObserver(()=>drawBox());roBox.observe($('#box'));
+  const roC=new ResizeObserver(()=>drawCurves());roC.observe($('#cdice'));
+  const box=$('#box');
+  box.addEventListener('mousemove',ev=>{const p=nearest(ev);if(p){showPop(p,ev);box.style.cursor='pointer'}else{$('#pop').style.display='none';popFor=null;box.style.cursor=''}});
+  box.addEventListener('mouseleave',()=>{$('#pop').style.display='none';popFor=null});
+  box.addEventListener('click',ev=>{const p=nearest(ev);if(p){$('#pop').style.display='none';openSide(p.id)}});
+  addEventListener('keydown',e=>{if(e.key==='Escape')closeSide()});
+}).catch(e=>{$('#finding').textContent='Could not load data.json: '+e});
+}
+</script>
+</body>
+</html>
