@@ -7,7 +7,7 @@ hope_vit.py). init "scratch" keeps xtinyformer's random initialisation. Runs go 
 vit/results/<dataset>/nnUNetTrainerXTF_<config>_<init>[_s<seed>]__nnUNetPlans__2d/ and resume
 from their latest checkpoint.
 
-Usage: python vit/run_vit.py <dataset id> <config> <hope|random|rbasis|rsel|scratch> [seed]
+Usage: python vit/run_vit.py <dataset id> <config> <hope|random|rbasis|rsel|corr|scratch> [seed]
 """
 import os
 import sys

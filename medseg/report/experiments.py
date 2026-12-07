@@ -293,6 +293,36 @@ EXPERIMENTS.append({
     "decision": [],
 })
 
+EXPERIMENTS.append({
+    "id": 7, "date": "2026-12-07", "title": "Seed spread of the random-choice init, and a basis that ignores dimension scale",
+    "background": [
+        "**Back to exp 5.** The random-choice init's lead over HOPE is a few points from one draw. A second draw "
+        "of random directions, heads and neurons shows how much of the lead is luck.",
+        "**Back to exp 5.** If the PCA basis is spent on DINOv3's few very large residual dimensions, taking the "
+        "basis from the correlation matrix (each dimension standardised first) should keep HOPE's closeness to "
+        "the teacher without that bias. Queued before exp 6 reports, so GPUs do not idle.",
+    ],
+    "hypotheses": [
+        {"verdict": "pending", "text": "The random-choice init beats HOPE for a second random draw too.",
+         "note": "XT-24, all four datasets."},
+        {"verdict": "pending", "text": "A correlation-matrix basis with HOPE selections trains at least as well as the random-choice init.",
+         "note": "XT-24, ACDC and BUS-BRA."},
+    ],
+    "setup": ["As exp 5. Scratch reruns fill in datasets where only XTinyFormer's own scratch run exists."],
+    "tables": [
+        {"title": "XT-24: validation Dice (%)", "cols": VIT_DS,
+         "rows": [xtf("Scratch (XTinyFormer's run)", "XT-24"), vit("Scratch (rerun)", "XT-24", "scratch"),
+                  vit("HOPE init", "XT-24", "hope"), vit("Correlation basis, HOPE selections", "XT-24", "corr"),
+                  vit("Random-choice init, draw 1", "XT-24", "random"),
+                  vit("Random-choice init, draw 2", "XT-24", "random_s1")]},
+        {"title": "XT-12: validation Dice (%)", "cols": VIT_DS,
+         "rows": [xtf("Scratch (XTinyFormer's run)", "XT-12"), vit("Scratch (rerun)", "XT-12", "scratch"),
+                  vit("HOPE init", "XT-12", "hope"), vit("Random-choice init", "XT-12", "random")]},
+    ],
+    "result": ["**Running.**"],
+    "decision": [],
+})
+
 
 def mean_dice_csv(path, col="dice"):
     vals = []

@@ -154,8 +154,9 @@ def patches(dataset, in_ch, n, seed=0):
 
 def compress(t, imgs, cfg, mode="hope", seed=0, batch=8):
     """mode picks the residual basis and the head/value/neuron selections: hope (PCA basis, HOPE
-    selections), random (both random), rbasis (random basis, HOPE selections) or rsel (PCA basis,
-    random selections)."""
+    selections), random (both random), rbasis (random basis, HOPE selections), rsel (PCA basis,
+    random selections) or corr (basis from the PCA of the per-dimension standardised stream, so a few
+    very large dimensions cannot take most of the basis; HOPE selections)."""
     d2, h2 = cfg.dim, cfg.dim // cfg.heads
     rand_basis = mode in ("random", "rbasis")
     rand_sel = mode in ("random", "rsel")
@@ -169,6 +170,11 @@ def compress(t, imgs, cfg, mode="hope", seed=0, batch=8):
         teacher_forward(t, imgs[s:s + batch], lambda i, k, v: res.add(v @ P) if k == "x" else None)
     if rand_basis:
         Q = torch.linalg.qr(P @ torch.randn(D, d2 - 1, generator=g, dtype=torch.float64))[0]
+    elif mode == "corr":
+        sd = res.moment.diagonal().clamp_min(1e-12).sqrt()
+        evals, evecs = torch.linalg.eigh(res.moment / sd[:, None] / sd[None, :])
+        Q = torch.linalg.qr(P @ evecs[:, torch.argsort(evals, descending=True)[: d2 - 1]])[0]
+        kept_var = float((Q.T @ res.moment @ Q).trace() / res.moment.trace())
     else:
         evals, evecs = torch.linalg.eigh(res.moment)
         Q = evecs[:, torch.argsort(evals, descending=True)[: d2 - 1]]
@@ -305,7 +311,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("dataset")
     ap.add_argument("config")
-    ap.add_argument("--mode", default="hope", choices=["hope", "random", "rbasis", "rsel"])
+    ap.add_argument("--mode", default="hope", choices=["hope", "random", "rbasis", "rsel", "corr"])
     ap.add_argument("--n", type=int, default=256)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--check", action="store_true")
