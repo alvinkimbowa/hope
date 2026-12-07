@@ -155,11 +155,13 @@ def patches(dataset, in_ch, n, seed=0):
 def compress(t, imgs, cfg, mode="hope", seed=0, batch=8):
     """mode picks the residual basis and the head/value/neuron selections: hope (PCA basis, HOPE
     selections), random (both random), rbasis (random basis, HOPE selections), rsel (PCA basis,
-    random selections) or corr (basis from the PCA of the per-dimension standardised stream, so a few
+    random selections), rheads / rmlp (PCA basis and HOPE selections except random heads with their
+    value/output maps, or random MLP neurons) or corr (basis from the PCA of the per-dimension standardised stream, so a few
     very large dimensions cannot take most of the basis; HOPE selections)."""
     d2, h2 = cfg.dim, cfg.dim // cfg.heads
     rand_basis = mode in ("random", "rbasis")
-    rand_sel = mode in ("random", "rsel")
+    rand_heads = mode in ("random", "rsel", "rheads")
+    rand_mlp = mode in ("random", "rsel", "rmlp")
     n_freq = h2 // 4
     g = torch.Generator().manual_seed(seed)
     P = torch.eye(D, dtype=torch.float64) - 1.0 / D
@@ -226,7 +228,7 @@ def compress(t, imgs, cfg, mode="hope", seed=0, batch=8):
         bq, bk, bv = blk["qkv_b"].chunk(3)
         # LayerNorm affine folded into the readers, which then read the student's normalised stream.
         rd = lambda W: W @ torch.diag(blk["n1w"]) @ R  # noqa: E731
-        heads = (torch.randperm(HEADS, generator=g)[: cfg.heads] if rand_sel
+        heads = (torch.randperm(HEADS, generator=g)[: cfg.heads] if rand_heads
                  else torch.argsort(head_e[i], descending=True)[: cfg.heads]).sort().values.tolist()
         log["heads"].append(heads)
         scale = math.sqrt(math.sqrt(h2 / HD))     # split between q and k: logits keep the teacher's scale
@@ -249,7 +251,7 @@ def compress(t, imgs, cfg, mode="hope", seed=0, batch=8):
             kw.append(scale * rd(Wk[dims]))
             kb.append(scale * (Wk[dims] @ blk["n1b"] + bk[dims]))
             C = Wo_h @ rd(Wv[sl])
-            if rand_sel:
+            if rand_heads:
                 Uc, Sc, Vc = torch.linalg.svd(C)
                 pick = torch.randperm(len(Sc), generator=g)[:h2]
                 A, B = Uc[:, pick] * Sc[pick], Vc[pick]
@@ -270,7 +272,7 @@ def compress(t, imgs, cfg, mode="hope", seed=0, batch=8):
         Wout = M @ (blk["ls2"][:, None] * blk["f2_w"])
         cap = Wout.norm(dim=0) * std
         hidden = cfg.ffn_hidden
-        keep = (torch.randperm(len(cap), generator=g)[:hidden] if rand_sel
+        keep = (torch.randperm(len(cap), generator=g)[:hidden] if rand_mlp
                 else torch.argsort(cap, descending=True)[:hidden]).sort().values
         drop = torch.ones(len(cap), dtype=torch.bool)
         drop[keep] = False
@@ -311,7 +313,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("dataset")
     ap.add_argument("config")
-    ap.add_argument("--mode", default="hope", choices=["hope", "random", "rbasis", "rsel", "corr"])
+    ap.add_argument("--mode", default="hope", choices=["hope", "random", "rbasis", "rsel", "rheads", "rmlp", "corr"])
     ap.add_argument("--n", type=int, default=256)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--check", action="store_true")

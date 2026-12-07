@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run "<dataset id> <config> <hope|random|rbasis|rsel|corr|scratch> [seed]" lines of a queue file one after another on one GPU.
+# Run "<dataset id> <config> <hope|random|rbasis|rsel|rheads|rmlp|corr|scratch> [seed]" lines of a queue file one after another on one GPU.
 # Usage: bash vit/queue_vit.sh <queue file> <gpu> [workers]
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."

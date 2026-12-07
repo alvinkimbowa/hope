@@ -22,7 +22,7 @@ if __name__ == "__main__":
     cfgs = {c.name: c for c in ladder()}
     by_ds = {}
     for p in sorted(glob.glob(os.path.join(HERE, "inits", "Dataset*_XT-*_*.pt"))):
-        m = re.match(r"(Dataset(\d+)_.+)_(XT-\d+)_(hope|random|rbasis|rsel|corr)(_s\d+)?\.pt$", os.path.basename(p))
+        m = re.match(r"(Dataset(\d+)_.+)_(XT-\d+)_(hope|random|rbasis|rsel|rheads|rmlp|corr)(_s\d+)?\.pt$", os.path.basename(p))
         if m and os.path.basename(p) not in out:
             by_ds.setdefault(m[2], []).append((p, m[3], m[4]))
     for ds, items in by_ds.items():

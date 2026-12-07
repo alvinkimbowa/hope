@@ -274,11 +274,11 @@ EXPERIMENTS.append({
         "energy with whitened low-rank value/output maps, MLP neurons by capacity).",
     ],
     "hypotheses": [
-        {"verdict": "pending", "text": "The PCA basis is what hurts: it spends most of the student's few residual "
+        {"verdict": "mixed", "text": "The PCA basis is what hurts: it spends most of the student's few residual "
          "directions on DINOv3's very large activation directions.",
-         "note": "Test: random basis with HOPE selections should train like the random-choice init."},
-        {"verdict": "pending", "text": "HOPE's selections inside blocks are not what hurts.",
-         "note": "Test: PCA basis with random selections should train like the HOPE init."},
+         "note": "On ACDC a random basis alone recovers the random-choice score; on BUS-BRA every variant is within noise."},
+        {"verdict": "mixed", "text": "HOPE's selections inside blocks are not what hurts.",
+         "note": "PCA basis with random selections lands between HOPE and random choice on ACDC, level with HOPE on BUS-BRA."},
     ],
     "setup": ["As exp 5, XT-24 on ACDC and BUS-BRA (the two largest gaps between HOPE and random choice)."],
     "tables": [
@@ -287,10 +287,19 @@ EXPERIMENTS.append({
                   vit("PCA basis, HOPE selections (HOPE init)", "XT-24", "hope"),
                   vit("Random basis, HOPE selections", "XT-24", "rbasis"),
                   vit("PCA basis, random selections", "XT-24", "rsel"),
-                  vit("Random basis, random selections (random init)", "XT-24", "random")]},
+                  vit("Random basis, random selections (random init), draw 1", "XT-24", "random"),
+                  vit("Random basis, random selections (random init), draw 2", "XT-24", "random_s1")]},
     ],
-    "result": ["**Running.**"],
-    "decision": [],
+    "result": [
+        "**The noise is as large as the effects.** Two draws of the random-choice init differ by several points on "
+        "ACDC, as much as the gap between HOPE and random choice.",
+        "**On ACDC the evidence points at the basis;** on BUS-BRA nothing separates the variants.",
+        "**Every compressed init is at or above scratch on ACDC and BUS-BRA.**",
+    ],
+    "decision": [
+        "**Measure training noise directly (exp 8)** before reading single-run differences: retrain the HOPE init "
+        "and scratch with a second training seed.",
+    ],
 })
 
 EXPERIMENTS.append({
@@ -318,6 +327,29 @@ EXPERIMENTS.append({
         {"title": "XT-12: validation Dice (%)", "cols": VIT_DS,
          "rows": [xtf("Scratch (XTinyFormer's run)", "XT-12"), vit("Scratch (rerun)", "XT-12", "scratch"),
                   vit("HOPE init", "XT-12", "hope"), vit("Random-choice init", "XT-12", "random")]},
+    ],
+    "result": ["**Running.**"],
+    "decision": [],
+})
+
+EXPERIMENTS.append({
+    "id": 8, "date": "2026-12-07", "title": "Training-seed noise of the XT-24 runs",
+    "background": [
+        "**Back to exp 6.** Single-run differences of a few points cannot be read without knowing the run-to-run spread.",
+        "**A second init seed of the HOPE init changes only the rotation of the student's residual basis,** which "
+        "leaves the network's function unchanged; any difference comes from training.",
+    ],
+    "hypotheses": [
+        {"verdict": "pending", "text": "Two training seeds of the same init differ by less than the HOPE vs random-choice gap.",
+         "note": "If not, more seeds per arm are needed before any verdict on HOPE's choices."},
+    ],
+    "setup": ["As exp 5, XT-24; HOPE init on all four datasets and scratch on ACDC and BUS-BRA, training seed 1."],
+    "tables": [
+        {"title": "XT-24: validation Dice (%)", "cols": VIT_DS,
+         "rows": [vit("Scratch, seed 0", "XT-24", "scratch"), vit("Scratch, seed 1", "XT-24", "scratch_s1"),
+                  vit("HOPE init, seed 0", "XT-24", "hope"), vit("HOPE init, seed 1", "XT-24", "hope_s1"),
+                  vit("Random-choice init, draw 1", "XT-24", "random"),
+                  vit("Random-choice init, draw 2", "XT-24", "random_s1")]},
     ],
     "result": ["**Running.**"],
     "decision": [],
