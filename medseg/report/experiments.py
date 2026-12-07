@@ -100,7 +100,9 @@ EXPERIMENTS = [
             {"verdict": "holds", "text": "A medium (~65k) core gains over the small one.",
              "note": "Higher on BUS-BRA, Echo and FIVES; ACDC still training."},
             {"verdict": "holds", "text": "Full-resolution stages matter for thin structures (sandwich vs stride-4 logits upsampled).",
-             "note": "FIVES collapses without them; small loss elsewhere."},
+             "note": "FIVES falls steeply without them; small loss elsewhere."},
+            {"verdict": "holds", "text": "The high-resolution stages need skips from the image itself (sandwich vs decoder-only stages).",
+             "note": "On FIVES, decoder-only stages recover part of the gap to the sandwich, not all of it."},
         ],
         "setup": [
             "100 epochs, nnU-Net v2 SGD recipe, fold 0, test-split Dice (imagesTs). BraTS runs were 1000-epoch only "
@@ -125,7 +127,7 @@ EXPERIMENTS = [
             "**Uniform-k beats eviction.** Keeping a few neurons in every block preserves the pretrained "
             "hierarchy; eviction empties whole stages.",
             "**The sandwich high-resolution path is what makes FIVES work.** Upsampling stride-4 logits loses "
-            "most thin vessels.",
+            "most thin vessels; full-resolution decoder stages without image skips recover only part of them.",
         ],
         "decision": [
             "**CNN cores are near XTinyU-Net, not past it.** XTinyU-Net already shows tiny CNNs work, so "
@@ -227,11 +229,18 @@ EXPERIMENTS = [
                       vit("HOPE init", size, "hope"), vit("Random-choice init", size, "random")]}
             for size in ("XT-12", "XT-24", "XT-48")
         ] + [
-            {"title": "Init diagnostics: cosine between student and teacher final features", "cols": VIT_DS,
+            {"title": "Init diagnostics: cosine between student and teacher final features, 8 held-out patches", "cols": VIT_DS,
              "metric": "cos", "rows": [init_diag(f"{size}, {mode}", size, mode)
                                         for size in ("XT-12", "XT-24", "XT-48") for mode in ("hope", "random")]},
         ],
-        "result": ["**Running.** Inits are built; training is queued behind exp 4 on all six GPUs."],
+        "result": [
+            "**HOPE inits stay close to the teacher at XT-48 and XT-24; random choices do not.** Through the same "
+            "mapping, random directions, heads and neurons keep little of the teacher's final features.",
+            "**At XT-12 little of the teacher survives either way.** Eleven residual directions cannot carry "
+            "DINOv3's features, so XT-12 tests whether a weak start still helps training.",
+            "**Rebuilding an init reproduces its saved weights exactly.**",
+            "**Training is queued behind exp 4 on all six GPUs.**",
+        ],
         "decision": [],
     },
 ]
@@ -257,7 +266,7 @@ def xdev_value(run_dir, test):
     with open(p) as f:
         for r in csv.DictReader(f):
             if r["class_name"] == "mean":
-                return 100 * float(r["dice"])
+                return float(r["dice"])  # this scorer already writes percent
     return None
 
 
