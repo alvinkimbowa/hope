@@ -17,6 +17,7 @@ for h in pooria agah; do
         "$h:UltrAi/projects/hope/vit/results/" ../vit/results/ 2>/dev/null || true
 done
 $PYTHON report/gather.py
+$PYTHON report/gather_vit.py
 $PYTHON report/thumbs.py
 $PYTHON report/experiments.py
 site=results/report/site
@@ -28,6 +29,10 @@ d = json.load(open("results/report/data_full.json"))
 for r in d["runs"]:
     r.pop("pred_dir", None)
 json.dump(d, open("results/report/site/data.json", "w"), separators=(",", ":"))
+v = json.load(open("results/report/vit_full.json"))
+for r in v["runs"]:
+    r.pop("pred_dir", None)
+json.dump(v, open("results/report/site/vit.json", "w"), separators=(",", ":"))
 EOF
 cp results/report/thumbs/*.json "$site/thumbs/"
 cp results/report/log.json "$site/log.json"

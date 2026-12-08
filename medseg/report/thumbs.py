@@ -1,7 +1,9 @@
 """Small per-case test images and masks for the page's case viewer, one JSON file per dataset.
 
 For every test case: the input image, the ground truth and the prediction of every run in
-data_full.json that saved its test predictions, resized to at most SIZE px on the long side.
+data_full.json that saved its test predictions; for the transformer runs in vit_full.json, the same
+for their fold-0 validation cases (from imagesTr / labelsTr) in thumbs/vit_<dataset>.json. Images
+are resized to at most SIZE px on the long side.
 3D volumes (ACDC, BraTS) show the axial slice with the largest ground-truth area, the same slice
 for every mask. Masks are grayscale PNGs holding label * 64, so the page reads labels back exactly
 from the red channel. A rebuild only reads the runs a dataset's file does not hold yet.
@@ -62,19 +64,22 @@ def pred_path(pred_dir, case, ending):
     return None
 
 
-def build(ds, runs):
+def build(ds, runs, split="Ts", name=None):
     dj = json.load(open(os.path.join(RAW, ds, "dataset.json")))
     ending, n_ch = dj["file_ending"], len(dj["channel_names"])
-    path = os.path.join(OUT, f"{ds}.json")
+    path = os.path.join(OUT, f"{name or ds}.json")
     old = json.load(open(path)) if os.path.exists(path) else {}
     runs = [r for r in runs if os.path.isdir(r["pred_dir"])]
-    cases = sorted(f[: -len(ending)] for f in os.listdir(os.path.join(RAW, ds, "labelsTs")) if f.endswith(ending))
+    if split == "Ts":
+        cases = sorted(f[: -len(ending)] for f in os.listdir(os.path.join(RAW, ds, "labelsTs")) if f.endswith(ending))
+    else:
+        cases = sorted({c for r in runs for c in (r["cases"] or {})})
     todo = [r for r in runs if not all(r["id"] in old.get(c, {}).get("pred", {}) for c in cases)]
     if not todo and old:
         return
     out = {}
     for case in cases:
-        gt = read(os.path.join(RAW, ds, "labelsTs", f"{case}{ending}"))
+        gt = read(os.path.join(RAW, ds, f"labels{split}", f"{case}{ending}"))
         z = int(np.argmax((gt > 0).reshape(gt.shape[0], -1).sum(1))) if gt.ndim == 3 else None
         take = (lambda a: np.squeeze(a)[z]) if z is not None else (lambda a: np.squeeze(a))
         g = take(gt)
@@ -82,11 +87,11 @@ def build(ds, runs):
         entry = old.get(case)
         if entry is None:
             if n_ch == 3 and ds != "Dataset137_BraTS2021":
-                img = np.stack([read(os.path.join(RAW, ds, "imagesTs", f"{case}_{c:04d}{ending}")) for c in range(3)], -1)
+                img = np.stack([read(os.path.join(RAW, ds, f"images{split}", f"{case}_{c:04d}{ending}")) for c in range(3)], -1)
                 img = np.squeeze(img)
             else:
                 ch = SHOWN_CHANNEL.get(ds, 0)
-                img = take(read(os.path.join(RAW, ds, "imagesTs", f"{case}_{ch:04d}{ending}")))
+                img = take(read(os.path.join(RAW, ds, f"images{split}", f"{case}_{ch:04d}{ending}")))
             img = img if img.dtype == np.uint8 else to_uint8(img.astype(np.float32))
             if img.ndim == 3 and img.shape[-1] != 3:
                 img = img[..., 0]
@@ -110,6 +115,10 @@ def main():
     data = json.load(open(os.path.join(REPORT, "data_full.json")))
     for d in data["datasets"]:
         build(d["id"], [r for r in data["runs"] if r["dataset"] == d["id"]])
+    vit = json.load(open(os.path.join(REPORT, "vit_full.json")))
+    for d in vit["datasets"]:
+        runs = [r for r in vit["runs"] if r["dataset"] == d["id"] and (r["seed"] == 0 or r["epochs"] == 1000)]
+        build(d["id"], runs, split="Tr", name=f"vit_{d['id']}")
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>HOPE cores vs XTinyU-Net</title>
+<title>HOPE for compact medical segmentation: experiment log</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&family=IBM+Plex+Sans:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
@@ -13,7 +13,7 @@
    COLOUR and TYPE: white / night ink, metro blue for HOPE init, amber for scratch, black for XTinyU-Net, red for the target. Figtree.
    LAYOUT: finding band, panels, dataset switcher driving table, boxes, curves; method and caveats last. */
 :root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1116);--ink:light-dark(#111418,#e8ebf0);--mute:light-dark(#5b6470,#9aa3ae);--line:light-dark(#e3e6ea,#262b33);--soft:light-dark(#f4f6f8,#161a21);
---hope:#0a5cff;--scr:#e69500;--xt:light-dark(#111418,#e8ebf0);--ref:#e6261f;--win:light-dark(rgba(0,160,90,.08),rgba(0,160,90,.14));--other:#7a8794}
+--hope:#0a5cff;--scr:#e69500;--xt:light-dark(#111418,#e8ebf0);--ref:#e6261f;--win:light-dark(rgba(0,160,90,.08),rgba(0,160,90,.14));--other:#7a8794;--rnd:#0f9d6e}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip;transition:margin-right .2s}
@@ -73,13 +73,15 @@ ul{padding-left:20px;max-width:78ch}li{margin:4px 0}
 .btw td.in{background:#eef3f6}.btw td.st{color:#7b858a;font-size:12.5px}
 .btw td b{font-weight:700;font-size:1.08em}.btw td u{text-decoration-thickness:1.5px;text-underline-offset:3px}
 .entry code{font-size:.92em}
+.btw tr.grp td{text-align:left;font-weight:600;padding-top:12px;border-bottom:1px solid #121617}
+.btw td.each{color:#7b858a;font-size:12.5px}
 @media(max-width:820px){#side{width:100%}body.side{margin-right:0}}
 @media(max-width:600px){table{font-size:13px}.fig{min-height:230px}}
 @media(prefers-reduced-motion:reduce){body{transition:none}}
 </style>
 </head>
 <body>
-<nav class="ptabs" aria-label="Page"><a href="#log" id="tLog">Experimental log</a><a href="#results" id="tRes">Results (provisional)</a></nav>
+<nav class="ptabs" aria-label="Page"><a href="#log" id="tLog">Experimental log</a><a href="#vit" id="tVit">Transformer (provisional)</a><a href="#results" id="tRes">CNN (provisional)</a></nav>
 <div id="pLog" class="band"><div id="log">Loading the log…</div></div>
 <div id="pResults" hidden>
 <section class="band">
@@ -137,6 +139,51 @@ ul{padding-left:20px;max-width:78ch}li{margin:4px 0}
 </section>
 
 </div>
+<div id="pVit" hidden>
+<section class="band">
+  <h1>Compressed DINOv3 init for XTinyFormer</h1>
+  <p class="mute">Provisional. Fold-0 validation Dice (nnU-Net, per case, averaged). At 100 epochs each point is the mean of the runs in the table; at 1000 epochs there is one run per init.</p>
+  <div class="grid" id="vpanels"></div>
+  <div class="legend">
+    <span><i style="background:var(--scr)"></i>from scratch</span>
+    <span><i style="background:var(--rnd)"></i>compressed DINOv3, random choice of directions, heads and neurons</span>
+    <span><i style="background:var(--hope)"></i>compressed DINOv3, HOPE's choice</span>
+    <span>Small dots: single 100-epoch runs · filled: their mean · rings: 1000 epochs</span>
+  </div>
+</section>
+<section class="band">
+  <h2>Per dataset</h2>
+  <div class="tabs" id="vtabs" role="group" aria-label="Dataset"></div>
+  <p id="vnote" class="mute small"></p>
+  <div class="btw" id="vtbl"></div>
+  <h2 style="margin-top:34px">Per-case validation Dice</h2>
+  <p class="mute small">One dot per validation case, first run of each init at 100 epochs and the 1000-epoch runs. Line: median, diamond: mean. Hover a dot to see that case for every model, click to keep it open in the side viewer.</p>
+  <div class="fig" style="min-height:380px"><svg id="vbox"></svg></div>
+  <h2 style="margin-top:34px">Training curves</h2>
+  <div class="seg" id="vepsel" role="group" aria-label="Training length"></div>
+  <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr))">
+    <div><h3 class="small">Validation pseudo Dice (EMA, %)</h3><div class="fig"><svg id="vcdice"></svg></div></div>
+    <div><h3 class="small">Validation loss</h3><div class="fig"><svg id="vcval"></svg></div></div>
+    <div><h3 class="small">Training loss</h3><div class="fig"><svg id="vctrain"></svg></div></div>
+  </div>
+  <div class="legend" id="vclegend"></div>
+</section>
+<section class="band">
+  <h2>Method</h2>
+  <ul>
+    <li><b>Teacher.</b> DINOv3 ViT-S/16 (21.6M parameters), compressed into the XTinyFormer sizes XT-12, XT-24 and XT-48 (residual width 12, 24, 48; depth 12; patch 16).</li>
+    <li><b>Compression.</b> The teacher's residual stream is mapped onto a few directions; within each block a subset of attention heads and MLP neurons is kept, and the means of the dropped parts are folded into biases. <i>HOPE's choice</i>: the principal directions of the stream and the heads and neurons with the most energy or capacity, measured on 128 training images. <i>Random choice</i>: random directions, heads and neurons through the same mapping. Other variants mix the two (one part random, the other HOPE's).</li>
+    <li><b>Training.</b> nnU-Net 2d with XTinyFormer's Primus recipe (AdamW, lr 3e-4, warmup, drop path 0.2, Dice+CE, no deep supervision), fold 0. <i>From scratch</i> is the same network with its default random init.</li>
+    <li><b>FLOPs</b> are 2 × torchprofile MACs for one patch of the dataset's 2d patch size; the init does not change parameters or FLOPs.</li>
+  </ul>
+  <h2 style="margin-top:28px">Caveats</h2>
+  <ul>
+    <li>Validation split, not test: XTinyU-Net and the CNN tab report test Dice, so they are not compared here.</li>
+    <li>One to three runs per init at 100 epochs (a new seed changes training, and for random choice also the draw); one run per init at 1000 epochs.</li>
+    <li>Some datasets have no scratch run at XT-12 or XT-48.</li>
+  </ul>
+</section>
+</div>
 <div id="pop"></div>
 <aside id="side" aria-label="Case viewer"></aside>
 
@@ -148,7 +195,6 @@ const NAMES={Dataset301_busbra:'BUS-BRA',"Dataset302_EchoNet-Dynamic":'EchoNet',
 const pct=x=>x==null?'–':x.toFixed(1)+'%';
 const kfmt=n=>n==null?'–':n>=1e6?(n/1e6).toFixed(2)+'M':(n/1e3).toFixed(1)+'k';
 const gfmt=n=>n==null?'–':(n/1e9).toFixed(2)+' G';
-const dpc=(a,b)=>a==null||b==null?'':a===b?'±0%':`${a>b?'+':'−'}${Math.abs(100*(a-b)/b).toFixed(0)}%`;
 let D,cur,epochs='1000';const thumbs={};
 
 function describe(r){
@@ -215,7 +261,7 @@ function mark(rows,key,lowBetter){
 }
 function drawTable(ds){
   const ref=refOf(ds),d=D.datasets.find(x=>x.id===ds),rows=tableRows(ds);
-  $('#dsnote').textContent=`Target: ${ref?describe(ref).name+' at 1000 epochs':'–'}. FLOPs for one ${d.patch.join('×')} patch, ${d.in_ch} input channel${d.in_ch>1?'s':''}. Changes are relative to the target.`;
+  $('#dsnote').textContent=`Target: ${ref?describe(ref).name+' at 1000 epochs':'–'}. FLOPs for one ${d.patch.join('×')} patch, ${d.in_ch} input channel${d.in_ch>1?'s':''}.`;
   const groups=[[1000,'1000 epochs'],[100,'100 epochs']];
   let h='<thead><tr><th>Model</th><th>Params</th><th>FLOPs</th><th>Test Dice</th><th>HD95 (px/mm)</th></tr></thead><tbody>';
   for(const [ep,lab] of groups){
@@ -224,9 +270,9 @@ function drawTable(ds){
     const w=(t,k)=>k?`<${k}>${t}</${k}>`:t;
     h+=`<tr><td colspan="5" style="padding-top:16px;font-weight:800;border-bottom:2px solid var(--ink)">${lab}</td></tr>`;
     h+=g.map(r=>{const de=describe(r);return `<tr class="${r===ref?'ref':''}"><td><span class="sw" style="background:${r===ref?'var(--ref)':de.col}"></span>${esc(de.name)}${de.extra?`<span class="tag">${esc(de.extra)}</span>`:''}${r===ref?'<span class="tag">target</span>':''}</td>
-      <td>${w(kfmt(r.params),mp(r.params))}<span class="d">${r===ref?'':dpc(r.params,ref&&ref.params)}</span></td>
-      <td>${w(gfmt(r.flops),mf(r.flops))}<span class="d">${r===ref?'':dpc(r.flops,ref&&ref.flops)}</span></td>
-      <td>${r.dice==null?`<span class="mute">${esc(r.status)}… ${r.status==='training'?'ep '+r.curves.dice.length:''}</span>`:w(pct(r.dice),md(r.dice))}${r.dice!=null&&ref&&r!==ref?`<span class="d">${r.dice>=ref.dice?'+':'−'}${Math.abs(r.dice-ref.dice).toFixed(1)}</span>`:''}</td>
+      <td>${w(kfmt(r.params),mp(r.params))}</td>
+      <td>${w(gfmt(r.flops),mf(r.flops))}</td>
+      <td>${r.dice==null?`<span class="mute">${esc(r.status)}… ${r.status==='training'?'ep '+r.curves.dice.length:''}</span>`:w(pct(r.dice),md(r.dice))}</td>
       <td>${r.hd95==null?'–':w(r.hd95.toFixed(2),mh(r.hd95))}</td></tr>`}).join('');
   }
   $('#tbl').innerHTML=h+'</tbody>';
@@ -304,7 +350,7 @@ async function openSide(id){
 }
 function closeSide(){$('#side').classList.remove('open');document.body.classList.remove('side')}
 
-function curve(svg,key,runs){
+function curve(svg,key,runs,sty){
   const W=svg.clientWidth,H=svg.clientHeight,m={l:44,r:10,t:8,b:24};
   const vals=runs.flatMap(r=>r.curves[key]).filter(Number.isFinite);if(!vals.length){svg.innerHTML='';return}
   const sorted=vals.slice().sort((a,b)=>a-b),lo=key==='ema'?Math.max(sorted[Math.floor(.05*sorted.length)]-3,0):sorted[Math.floor(.02*sorted.length)],hi=key==='ema'?Math.min(100,sorted[sorted.length-1]+1):sorted[Math.floor(.98*sorted.length)];
@@ -312,7 +358,8 @@ function curve(svg,key,runs){
   let s='';for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4;s+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${m.l-6}" y="${y(v)+4}" text-anchor="end" font-size="11" fill="var(--mute)">${v.toFixed(key==='ema'?0:2)}</text>`}
   s+=`<text x="${W-m.r}" y="${H-6}" text-anchor="end" font-size="11" fill="var(--mute)">epoch (of ${E})</text>`;
   for(const r of runs){const a=r.curves[key];if(!a.length)continue;const st=Math.max(1,Math.floor(a.length/400));let p='';for(let i=0;i<a.length;i+=st)if(Number.isFinite(a[i]))p+=`${x(i).toFixed(1)},${y(a[i]).toFixed(1)} `;
-    const c=r===refOf(cur)?'var(--ref)':describe(r).col;s+=`<polyline fill="none" stroke="${c}" stroke-width="${r.epochs===1000?2:1.4}" opacity="${r.status==='training'?.9:.75}" ${r.family==='xtiny'?'stroke-dasharray="5 3"':''} points="${p}"><title>${esc(describe(r).name+' '+(describe(r).extra||''))}</title></polyline>`}
+    const sv=sty?sty(r):{c:r===refOf(cur)?'var(--ref)':describe(r).col,dash:r.family==='xtiny'?'5 3':'',name:describe(r).name+' '+(describe(r).extra||'')};
+    s+=`<polyline fill="none" stroke="${sv.c}" stroke-width="${r.epochs===1000?2:1.4}" opacity="${r.status==='training'?.9:.75}" ${sv.dash?`stroke-dasharray="${sv.dash}"`:''} points="${p}"><title>${esc(sv.name)}</title></polyline>`}
   svg.innerHTML=s;
 }
 function curveRuns(){return runsOf(cur).filter(r=>String(r.epochs)===epochs&&r.curves.dice.length&&r.status!=='stopped')}
@@ -340,6 +387,128 @@ function select(ds){
   cur=ds;document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.ds===ds));
   drawTable(ds);drawBox();drawCurves();closeSide();$('#pop').style.display='none';
 }
+
+const ARM={scratch:['From scratch','var(--scr)'],random:['Compressed, random choice','var(--rnd)'],hope:['Compressed, HOPE choice','var(--hope)'],
+  corr:['Compressed, correlation basis','var(--other)'],rbasis:['Random directions, HOPE heads and neurons','var(--other)'],
+  rsel:['HOPE directions, random heads and neurons','var(--other)'],rheads:['HOPE directions, random heads','var(--other)'],rmlp:['HOPE directions, random neurons','var(--other)']};
+const AORD=Object.keys(ARM),MAIN=['scratch','random','hope'],SIZES=['XT-12','XT-24','XT-48'],SDASH={'XT-12':'2 3','XT-24':'','XT-48':'7 4'};
+let V,vcur,vep='100',vPts=[],vPopFor=null;
+const vRuns=ds=>V.runs.filter(r=>r.dataset===ds&&r.dice!=null);
+const vArm=r=>ARM[r.init]||[r.init,'var(--other)'];
+const vName=r=>`${r.size} · ${vArm(r)[0]}${r.epochs===1000?' · 1000 ep':''}`;
+const avg=a=>a.reduce((x,y)=>x+y,0)/a.length;
+const fmtF2=v=>v==null?'–':v>=1e9?(v/1e9).toFixed(1)+'G':(v/1e6).toFixed(0)+'M';
+function vArms(ds){
+  const out=[];
+  for(const sz of SIZES)for(const i of AORD){const rs=vRuns(ds).filter(r=>r.size===sz&&r.init===i);if(!rs.length)continue;
+    out.push({size:sz,init:i,r100:rs.filter(r=>r.epochs===100).sort((a,b)=>a.seed-b.seed),r1000:rs.filter(r=>r.epochs===1000),params:rs[0].params,flops:rs[0].flops})}
+  return out;
+}
+function vScatter(svg,ds){
+  const W=svg.clientWidth,H=svg.clientHeight,m={l:40,r:14,t:10,b:36};if(!W)return;
+  const A=vArms(ds).filter(a=>MAIN.includes(a.init)),all=A.flatMap(a=>[...a.r100,...a.r1000].map(r=>r.dice));
+  if(!all.length){svg.innerHTML='';return}
+  const lo=Math.min(...all)-1,hi=Math.max(...all)+1,ps=[...new Set(A.map(a=>a.params))].sort((a,b)=>a-b);
+  const pmin=ps[0]*0.7,pmax=ps[ps.length-1]*1.45;
+  const x=(p,i)=>m.l+(Math.log(p)-Math.log(pmin))/(Math.log(pmax)-Math.log(pmin))*(W-m.l-m.r)+(i-1)*7,y=d=>m.t+(hi-d)/(hi-lo)*(H-m.t-m.b);
+  let s='';const step=hi-lo>16?5:hi-lo>8?2:1;
+  for(let t=Math.ceil(lo/step)*step;t<=hi;t+=step)s+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)"/><text x="${m.l-6}" y="${y(t)+4}" text-anchor="end" font-size="12" fill="var(--mute)">${t}</text>`;
+  for(const sz of SIZES){const a=A.find(z=>z.size===sz);if(a)s+=`<text x="${x(a.params,1)}" y="${H-20}" text-anchor="middle" font-size="12" fill="var(--ink)">${sz}</text><text x="${x(a.params,1)}" y="${H-6}" text-anchor="middle" font-size="11" fill="var(--mute)">${kfmt(a.params)}</text>`}
+  MAIN.forEach((i,k)=>{const g=A.filter(a=>a.init===i&&a.r100.length),c=ARM[i][1];
+    if(g.length>1)s+=`<polyline fill="none" stroke="${c}" stroke-width="1.6" opacity=".7" points="${g.map(a=>`${x(a.params,k)},${y(avg(a.r100.map(r=>r.dice)))}`).join(' ')}"/>`;
+    for(const a of g){for(const r of a.r100)s+=`<circle cx="${x(a.params,k)}" cy="${y(r.dice)}" r="2.4" fill="${c}" opacity=".45"><title>${esc(vName(r))} · run ${r.seed+1} · ${pct(r.dice)}</title></circle>`;
+      const mu=avg(a.r100.map(r=>r.dice));s+=`<circle cx="${x(a.params,k)}" cy="${y(mu)}" r="4.6" fill="${c}"><title>${esc(vName(a.r100[0]))} · 100 ep, mean of ${a.r100.length} · ${pct(mu)}</title></circle>`}
+    for(const a of A.filter(a=>a.init===i))for(const r of a.r1000)s+=`<circle cx="${x(a.params,k)}" cy="${y(r.dice)}" r="7" fill="none" stroke="${c}" stroke-width="2.4"><title>${esc(vName(r))} · ${pct(r.dice)}</title></circle>`});
+  svg.innerHTML=s;
+}
+function vMarks(vals){
+  const sh=vals.filter(v=>v!=null).map(v=>v.toFixed(1)),u=[...new Set(sh)].map(Number).sort((a,b)=>b-a),cnt=v=>sh.filter(z=>Number(z)===v).length;
+  const best=sh.length>1&&cnt(u[0])===1?u[0]:null,second=best!=null&&u.length>1&&cnt(u[1])===1?u[1]:null;
+  return v=>{if(v==null)return '–';const t=v.toFixed(1);return Number(t)===best?`<b>${t}</b>`:Number(t)===second?`<u>${t}</u>`:t};
+}
+function vTable(ds){
+  const d=V.datasets.find(x=>x.id===ds),A=vArms(ds);
+  $('#vnote').textContent=`FLOPs for one ${d.patch.join('×')} patch, ${d.in_ch} input channel${d.in_ch>1?'s':''}. Best of each size in bold, second underlined; ties unmarked.`;
+  let h='<table><thead><tr><th>Init</th><th>Params</th><th>FLOPs</th><th>Runs</th><th>Dice, 100 ep (mean)</th><th>Each run</th><th>Dice, 1000 ep</th></tr></thead><tbody>';
+  for(const sz of SIZES){const g=A.filter(a=>a.size===sz);if(!g.length)continue;
+    const m100=vMarks(g.map(a=>a.r100.length?avg(a.r100.map(r=>r.dice)):null)),m1k=vMarks(g.map(a=>a.r1000.length?a.r1000[0].dice:null));
+    h+=`<tr class="grp"><td colspan="7">${sz}</td></tr>`;
+    h+=g.map(a=>`<tr><td><span class="sw" style="background:${ARM[a.init][1]}"></span>${esc(ARM[a.init][0])}</td><td>${kfmt(a.params)}</td><td>${fmtF2(a.flops)}</td><td>${a.r100.length||'–'}</td>
+      <td>${m100(a.r100.length?avg(a.r100.map(r=>r.dice)):null)}</td><td class="each">${a.r100.length>1?a.r100.map(r=>r.dice.toFixed(1)).join(' · '):''}</td><td>${m1k(a.r1000.length?a.r1000[0].dice:null)}</td></tr>`).join('');
+  }
+  $('#vtbl').innerHTML=h+'</tbody></table>';
+}
+function vBoxRuns(ds){
+  const A=vArms(ds).filter(a=>MAIN.includes(a.init));
+  return [...A.filter(a=>a.r100.length).map(a=>a.r100[0]),...A.flatMap(a=>a.r1000)].filter(r=>r.cases&&Object.keys(r.cases).length);
+}
+function vDrawBox(){
+  const svg=$('#vbox'),W=svg.clientWidth,H=svg.clientHeight,rs=vBoxRuns(vcur);if(!W)return;
+  if(!rs.length){svg.innerHTML=`<text x="10" y="30" fill="var(--mute)">No per-case results.</text>`;return}
+  const m={l:40,r:10,t:10,b:W<520?70:56},all=rs.flatMap(r=>Object.values(r.cases));
+  const lo=Math.max(0,Math.min(...all)-2),hi=100,bw=(W-m.l-m.r)/rs.length,y=v=>m.t+(hi-v)/(hi-lo)*(H-m.t-m.b);
+  let s='';vPts=[];
+  for(let t=Math.ceil(lo/10)*10;t<=hi;t+=10)s+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)"/><text x="${m.l-6}" y="${y(t)+4}" text-anchor="end" font-size="12" fill="var(--mute)">${t}</text>`;
+  rs.forEach((r,i)=>{
+    const v=Object.entries(r.cases),vals=v.map(e=>e[1]).sort((a,b)=>a-b),q=p=>vals[Math.min(vals.length-1,Math.floor(p*(vals.length-1)))];
+    const cx=m.l+bw*(i+.5),c=vArm(r)[1],hw=Math.min(bw*.32,40);
+    s+=`<rect x="${cx-hw}" y="${y(q(.75))}" width="${2*hw}" height="${Math.max(1,y(q(.25))-y(q(.75)))}" fill="none" stroke="${c}" stroke-width="${r.epochs===1000?2.5:1.5}"/>`;
+    s+=`<line x1="${cx}" x2="${cx}" y1="${y(q(.75))}" y2="${y(q(1))}" stroke="${c}"/><line x1="${cx}" x2="${cx}" y1="${y(q(.25))}" y2="${y(q(0))}" stroke="${c}"/>`;
+    v.forEach(([id,d])=>{let h=0;for(const ch of id)h=(h*31+ch.charCodeAt(0))>>>0;const jx=cx+((h%1000)/1000-.5)*hw*1.6;vPts.push({x:jx,y:y(d),id,r});
+      s+=`<circle cx="${jx.toFixed(1)}" cy="${y(d).toFixed(1)}" r="2.6" fill="${c}" opacity=".45"/>`});
+    s+=`<line x1="${cx-hw}" x2="${cx+hw}" y1="${y(q(.5))}" y2="${y(q(.5))}" stroke="${c}" stroke-width="3"/>`;
+    s+=`<path d="M${cx},${y(r.dice)-6}l6,6l-6,6l-6,-6z" fill="var(--bg)" stroke="${c}" stroke-width="2"/>`;
+    const short={scratch:'scratch',random:'random',hope:'HOPE'}[r.init];
+    s+=`<text x="${cx}" y="${H-m.b+16}" text-anchor="middle" font-size="${W<520?10:12}" fill="var(--ink)">${esc(r.size+' '+short)}</text><text x="${cx}" y="${H-m.b+31}" text-anchor="middle" font-size="11" fill="var(--mute)">${r.epochs} ep</text>`;
+  });
+  svg.innerHTML=s;
+}
+function vNearest(ev){const b=$('#vbox').getBoundingClientRect(),x=ev.clientX-b.left,y=ev.clientY-b.top;let best=null,bd=64;for(const p of vPts){const d=(p.x-x)**2+(p.y-y)**2;if(d<bd){bd=d;best=p}}return best}
+async function vShowPop(p,ev){
+  const pop=$('#pop'),ds=vcur,t=(await loadThumbs('vit_'+ds))[p.id];
+  pop.style.display='block';pop.style.left=Math.min(ev.clientX+14,innerWidth-480)+'px';pop.style.top=Math.max(8,Math.min(ev.clientY+14,innerHeight-220))+'px';
+  if(vPopFor===p.id+p.r.id)return;vPopFor=p.id+p.r.id;
+  pop.innerHTML=`<b>${esc(p.id)}</b> · ${esc(vName(p.r))} ${pct(p.r.cases[p.id])}<div class="row"></div><div class="mute">click to keep it open</div>`;
+  if(!t){pop.querySelector('.row').textContent='no images for this case';return}
+  const row=pop.querySelector('.row'),c0=document.createElement('canvas');row.append(c0);drawCase(c0,t,null,false);
+  for(const r of vBoxRuns(ds).filter(r=>t.pred[r.id]).slice(0,5)){const c=document.createElement('canvas');c.title=vName(r);row.append(c);drawCase(c,t,t.pred[r.id],thinDs(ds))}
+}
+async function vOpenSide(id){
+  const ds=vcur,t=(await loadThumbs('vit_'+ds))[id],side=$('#side'),rs=vBoxRuns(ds);
+  side.classList.add('open');document.body.classList.add('side');
+  side.innerHTML=`<button class="x" aria-label="Close">×</button><h2>${esc(id)}</h2><p class="mute small">${esc(NAMES[ds])} validation${t&&t.slice!=null?' · slice '+t.slice:''} · `+rs.map(r=>`${esc(vName(r))}: ${pct(r.cases[id])}`).join(' · ')+`</p>
+  <div class="key">${thinDs(ds)?'<span>White: vessel mask (first panel: ground truth)</span>':'<span><i style="background:rgba(255,64,64,.6)"></i>prediction (50% fill)</span><span><i style="border:2px solid #ffe600"></i>ground truth outline</span>'}</div><div class="cv"></div>`;
+  side.querySelector('.x').onclick=closeSide;
+  const cv=side.querySelector('.cv');if(!t){cv.textContent='No images for this case.';return}
+  const add=(cap,src,thin)=>{const f=document.createElement('figure'),c=document.createElement('canvas'),fc=document.createElement('figcaption');fc.textContent=cap;f.append(c,fc);cv.append(f);drawCase(c,t,src,thin)};
+  add('Image',null,false);if(thinDs(ds))add('Ground truth',undefined,true);
+  for(const r of rs)if(t.pred[r.id])add(`${vName(r)} · ${pct(r.cases[id])}`,t.pred[r.id],thinDs(ds));
+}
+function vDrawCurves(){
+  const rs=vArms(vcur).filter(a=>MAIN.includes(a.init)).flatMap(a=>vep==='1000'?a.r1000:a.r100.slice(0,1)).filter(r=>r.curves.dice.length);
+  const sty=r=>({c:vArm(r)[1],dash:SDASH[r.size],name:vName(r)});
+  curve($('#vcdice'),'ema',rs,sty);curve($('#vcval'),'val',rs,sty);curve($('#vctrain'),'train',rs,sty);
+  $('#vclegend').innerHTML=rs.length?rs.map(r=>`<span><i style="background:${vArm(r)[1]}"></i>${esc(vName(r))}</span>`).join('')+'<span>dotted: XT-12 · solid: XT-24 · dashed: XT-48 · first run of each init</span>':'<span>No 1000-epoch runs on this dataset.</span>';
+}
+function vSelect(ds){
+  vcur=ds;document.querySelectorAll('#vtabs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.ds===ds));
+  vTable(ds);vDrawBox();vDrawCurves();closeSide();$('#pop').style.display='none';
+}
+fetch('vit.json').then(r=>r.json()).then(d=>{
+  V=d;
+  $('#vpanels').innerHTML=V.datasets.map(x=>`<div class="panel"><h3>${esc(NAMES[x.id])}</h3><div class="fig"><svg data-ds="${esc(x.id)}"></svg></div></div>`).join('');
+  document.querySelectorAll('#vpanels svg').forEach(s=>new ResizeObserver(()=>vScatter(s,s.dataset.ds)).observe(s));
+  $('#vtabs').innerHTML=V.datasets.map(x=>`<button data-ds="${esc(x.id)}">${esc(NAMES[x.id])}</button>`).join('');
+  $('#vtabs').onclick=e=>{const b=e.target.closest('button');if(b)vSelect(b.dataset.ds)};
+  $('#vepsel').innerHTML=['100','1000'].map(e=>`<button data-e="${e}" aria-pressed="${e===vep}">${e} epochs</button>`).join('');
+  $('#vepsel').onclick=e=>{const b=e.target.closest('button');if(!b)return;vep=b.dataset.e;document.querySelectorAll('#vepsel button').forEach(x=>x.setAttribute('aria-pressed',x===b));vDrawCurves()};
+  vSelect(V.datasets[0].id);
+  new ResizeObserver(()=>vDrawBox()).observe($('#vbox'));new ResizeObserver(()=>vDrawCurves()).observe($('#vcdice'));
+  const box=$('#vbox');
+  box.addEventListener('mousemove',ev=>{const p=vNearest(ev);if(p){vShowPop(p,ev);box.style.cursor='pointer'}else{$('#pop').style.display='none';vPopFor=null;box.style.cursor=''}});
+  box.addEventListener('mouseleave',()=>{$('#pop').style.display='none';vPopFor=null});
+  box.addEventListener('click',ev=>{const p=vNearest(ev);if(p){$('#pop').style.display='none';vOpenSide(p.id)}});
+}).catch(e=>{$('#vpanels').textContent='Could not load vit.json: '+e});
 fetch('data.json').then(r=>r.json()).then(d=>{
   D=d;headline();drawPanels();hyp();
   $('#tabs').innerHTML=D.datasets.map(x=>`<button data-ds="${esc(x.id)}">${esc(NAMES[x.id])}</button>`).join('');
@@ -364,9 +533,9 @@ const md=s=>esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/`(.+?)`/g,'<co
 const VERD={holds:'holds',fails:'fails',mixed:'mixed',pending:'pending'};
 const fmtP=v=>v==null?'–':v>=1e6?(v/1e6).toFixed(1)+'M':v>=1e3?(v/1e3).toFixed(1)+'k':String(v);
 const fmtF=v=>v==null?'–':v>=1e9?(v/1e9).toFixed(1)+'G':(v/1e6).toFixed(0)+'M';
-function show(){const log=location.hash!=='#results';document.getElementById('pLog').hidden=!log;document.getElementById('pResults').hidden=log;
-  document.getElementById('tLog').removeAttribute('aria-current');document.getElementById('tRes').removeAttribute('aria-current');
-  if(log)document.getElementById('tLog').setAttribute('aria-current','page');else document.getElementById('tRes').setAttribute('aria-current','page');
+function show(){const page=location.hash==='#results'?'Res':location.hash==='#vit'?'Vit':'Log';
+  for(const k of ['Log','Res','Vit']){document.getElementById(k==='Res'?'pResults':'p'+k).hidden=k!==page;
+    const t=document.getElementById('t'+k);if(k===page)t.setAttribute('aria-current','page');else t.removeAttribute('aria-current')}
   window.dispatchEvent(new Event('resize'))}
 window.addEventListener('hashchange',show);show();
 function table(t){
