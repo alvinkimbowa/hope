@@ -171,10 +171,10 @@ EXPERIMENTS = [
             "transfer across devices better than features learned from one device.",
         ],
         "hypotheses": [
-            {"verdict": "pending", "text": "A HOPE core loses less Dice on held-out devices than the same core from scratch.",
-             "note": "Three seeds each."},
-            {"verdict": "pending", "text": "A HOPE core beats stock XTinyU-Net xtiny8 (100 ep) on the held-out devices.",
-             "note": "Three seeds each."},
+            {"verdict": "fails", "text": "A HOPE core loses less Dice on held-out devices than the same core from scratch.",
+             "note": "Level on most held-out devices; behind on U-Systems."},
+            {"verdict": "fails", "text": "A HOPE core beats stock XTinyU-Net xtiny8 (100 ep) on the held-out devices.",
+             "note": "Behind on Toshiba and U-Systems (BUS-BRA) and on EchoCP (Echo)."},
         ],
         "setup": [
             "100 epochs, fold 0. Train on GE Logiq 7 (BUS-BRA) or CardiacUDA (Echo). In-domain = the training "
@@ -203,9 +203,8 @@ EXPERIMENTS = [
             "sandwich path), not the initialisation.",
             "**HOPE and scratch cores are level on held-out devices,** each ahead on some and behind on others "
             "by less than the spread across seeds.",
-            "**On Echo the cores are level with XTinyU-Net,** ahead on CardiacNet and behind on EchoCP, whose "
-            "spread across runs is known to be large.",
-            "**Provisional:** one to two runs per row; seed 2 is training.",
+            "**On Echo the cores are level with XTinyU-Net in domain and on CardiacNet.**",
+            "**On Echo the cores trail XTinyU-Net on EchoCP** by more than they did with fewer seeds.",
         ],
         "decision": [
             "**The cross-device gain has to come from inside XTinyU-Net,** not from replacing it with an "
