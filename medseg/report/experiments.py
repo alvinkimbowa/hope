@@ -76,6 +76,18 @@ def init_diag(label, cfg, mode):
     return {"kind": "init", "label": label, "cfg": cfg, "mode": mode}
 
 
+def kd(label, run):
+    return {"kind": "kd", "label": label, "run": run}
+
+
+def teacher(label):
+    return {"kind": "teacher", "label": label, "ref": True}
+
+
+def orig(label, run):
+    return {"kind": "orig", "label": label, "run": run}
+
+
 SEEDS = lambda name: [name.replace("_e100", s + "_e100") for s in ("", "_s1", "_s2")]  # noqa: E731
 OURS_REPS = lambda name: [(OURS, n) for n in SEEDS(name)]  # noqa: E731
 NN_REPS = [(os.path.join(MEDSEG, "results", f"nnunet_rep{i}"), "nnUNetTrainer_100epochs__nnUNetPlans__2d_xtiny8")
@@ -439,6 +451,48 @@ EXPERIMENTS.append({
 })
 
 
+TEACHERS = os.path.join(os.path.dirname(os.path.dirname(MEDSEG)), "nntinyunet_orig", "data", "nnUNet_results", "nnunet")
+KD_DS = ["Dataset301_busbra", "Dataset302_EchoNet-Dynamic", "Dataset306_ACDC", "Dataset309_FIVES", "Dataset137_BraTS2021"]
+
+EXPERIMENTS.append({
+    "id": 11, "date": "2026-12-08", "title": "How small can a pruned or distilled nnU-Net go?",
+    "background": [
+        "**Back to exps 4 to 10.** Neither HOPE's choice of what to keep nor a pretrained start moved the tiny "
+        "models much. Before looking for a better way to use pretrained models, find the reference a tiny model "
+        "can reach at all: prune and distil a full trained nnU-Net down to XTinyU-Net's own widths.",
+        "**Reading it.** If pruning or distillation keeps the teacher's Dice at a size, that size can do it and "
+        "XTinyU-Net from scratch has room to improve. If neither does, that size is probably near its limit for "
+        "this architecture (a failure of two methods, not a proof).",
+    ],
+    "hypotheses": [
+        {"verdict": "pending", "text": "Distillation from the full nnU-Net lifts xtiny4 and xtiny8 above the same model from scratch."},
+        {"verdict": "pending", "text": "Starting from the pruned teacher lifts them above scratch."},
+        {"verdict": "pending", "text": "Pruning plus distillation closes most of the gap to the full nnU-Net at xtiny8."},
+    ],
+    "setup": [
+        "Teacher: the full 2d nnU-Net (1000 ep) of each dataset. Students: XTinyU-Net xtiny8 and xtiny4 (same "
+        "network at all widths capped at 8 or 4), 100 epochs, fold 0, nnU-Net's recipe; validation Dice.",
+        "Pruned: every layer of the teacher cut to the student's widths, keeping the channels with the largest "
+        "normalisation scale; a skip connection's channels are chosen once for both ends.",
+        "Distilled: nnU-Net's loss plus the per-pixel KL divergence to the teacher's outputs at every "
+        "deep-supervision scale (weight 1, temperature 1; cross-entropy to the teacher's probabilities on BraTS).",
+        "Scratch rows are the existing 100-epoch XTinyU-Net runs (xtinyunet project, an earlier software setup).",
+    ],
+    "tables": [
+        {"title": f"{size}: validation Dice (%)", "cols": KD_DS,
+         "rows": [teacher("Full nnU-Net (teacher, 1000 ep)"),
+                  orig("From scratch", f"nnUNetTrainer_100epochs__nnUNetPlans__2d_tiny{size[5:]}"),
+                  kd("Distilled", f"KD_2d_{size}_scratch_kd1"),
+                  kd("Pruned", f"KD_2d_{size}_prune_kd0"),
+                  kd("Pruned + distilled", f"KD_2d_{size}_prune_kd1")]}
+        for size in ("xtiny8", "xtiny4")
+    ],
+    "result": ["**Pending.**"],
+    "decision": ["**Next:** DINOv3 ConvNeXt and ViT-S teachers, fine-tuned per dataset, distilled into the same "
+                 "students and into XTinyFormer."],
+})
+
+
 def mean_dice_csv(path, col="dice"):
     vals = []
     with open(path) as f:
@@ -562,6 +616,22 @@ def fill_row(row, table, data, xtf_rows, diags):
             cells[ds] = {"v": 100 * float(r["dice"])} if r else {"text": "–"}
             if r and params is None:
                 params = int(r["params_total"])
+    elif kind == "kd":
+        for ds in table["cols"]:
+            d = os.path.join(OURS, ds, row["run"])
+            p = os.path.join(d, "fold_0", "validation", "summary.json")
+            cells[ds] = ({"v": 100 * json.load(open(p))["foreground_mean"]["Dice"]} if os.path.exists(p)
+                         else {"text": run_status(d)})
+            sp = os.path.join(d, "model_stats.json")
+            if params is None and os.path.exists(sp):
+                params = json.load(open(sp))["params_total"]
+    elif kind in ("teacher", "orig"):
+        for ds in table["cols"]:
+            d = (os.path.join(OURS, ds, "Teacher_nnUNet_2d") if kind == "teacher"
+                 else os.path.join(TEACHERS, ds, row["run"]))
+            p = os.path.join(d, "fold_0", "validation", "summary.json")
+            cells[ds] = ({"v": 100 * json.load(open(p))["foreground_mean"]["Dice"]} if os.path.exists(p)
+                         else {"text": "queued" if kind == "teacher" else "–"})
     elif kind == "init":
         for ds in table["cols"]:
             d = diags.get((ds, row["cfg"], row["mode"]))
