@@ -167,27 +167,10 @@ const runsOf=ds=>D.runs.filter(r=>r.dataset===ds);
 const finalOf=(ds,init)=>runsOf(ds).find(r=>r.epochs===1000&&r.family==='ours'&&r.config.init===init);
 
 function headline(){
-  const rows=D.datasets.map(d=>{const ref=refOf(d.id),f=finalOf(d.id,'hope');return {d,ref,f}});
-  const done=rows.filter(x=>x.f&&x.f.dice!=null&&x.ref);
-  const wins=done.filter(x=>x.f.dice>x.ref.dice&&x.f.params<x.ref.params);
-  if(!done.length){
-    const ds=D.datasets.filter(d=>{const h=runsOf(d.id).find(r=>/^S_hope_u4_sand_e100$/.test(r.id)),s=runsOf(d.id).find(r=>/^S_scr_u4_sand_e100$/.test(r.id));return h&&s&&h.dice!=null&&s.dice!=null});
-    const diffs=ds.map(d=>{const h=runsOf(d.id).find(r=>r.id==='S_hope_u4_sand_e100'),s=runsOf(d.id).find(r=>r.id==='S_scr_u4_sand_e100');return `${NAMES[d.id]} ${(h.dice-s.dice>=0?'+':'−')+Math.abs(h.dice-s.dice).toFixed(1)}`});
-    const dv=ds.map(d=>runsOf(d.id).find(r=>r.id==='S_hope_u4_sand_e100').dice-runsOf(d.id).find(r=>r.id==='S_scr_u4_sand_e100').dice);
-    const better=dv.filter(v=>v>=0.5).length,worse=dv.filter(v=>v<=-0.5).length,same=dv.length-better-worse;
-    const parts=[better&&`clearly better on ${better}`,same&&`within noise on ${same}`,worse&&`worse on ${worse}`].filter(Boolean);
-    $('#finding').textContent=`The 1000-epoch comparison with XTinyU-Net was stopped before it finished; at 100 epochs a HOPE-compressed ImageNet encoder is, against the same network from scratch, ${parts.join(', ')} of ${dv.length} datasets.`;
-    $('#sub').textContent=`HOPE init minus random init, same ~19–21k-parameter network, 100 epochs, test Dice: ${diffs.join(', ')} points.`;
-  }else{
-    const pend=rows.length-done.length;
-    $('#finding').textContent=`A HOPE-compressed ResNet-50 core beats the chosen XTinyU-Net with fewer parameters on ${wins.length} of ${done.length} finished dataset${done.length>1?'s':''}`+(wins.length?` (${wins.map(x=>NAMES[x.d.id]).join(', ')})`:'')+(pend?`; ${pend} not finished.`:'.');
-    $('#sub').textContent=done.map(x=>`${NAMES[x.d.id]}: ${pct(x.f.dice)} with ${kfmt(x.f.params)} vs ${pct(x.ref.dice)} with ${kfmt(x.ref.params)}`).join(' · ');
-  }
-  $('#sub').textContent+=' — Test-split Dice (per case, averaged), nnU-Net 2d, fold 0.';
-  $('#kpis').innerHTML=rows.map(x=>{const f=x.f,ref=x.ref;const stopped=f&&f.dice==null&&f.status==='stopped';
-    const v=f&&f.dice!=null?pct(f.dice):stopped?'stopped':'training…';
-    const dl=f&&f.dice!=null&&ref?`${f.dice>=ref.dice?'+':'−'}${Math.abs(f.dice-ref.dice).toFixed(1)} pts vs target`:(f?`${stopped?'stopped at ':''}epoch ${f.curves.dice.length} of 1000`:'');
-    return `<div class="kpi"><span>${esc(NAMES[x.d.id])} · HOPE final</span><b>${v}</b><span>${esc(dl)}</span></div>`}).join('');
+  $('#finding').textContent='Compressed ResNet-50 cores vs XTinyU-Net';
+  $('#sub').textContent='Provisional: the first CNN round, test-split Dice (per case, averaged), nnU-Net 2d, fold 0. Its 1000-epoch runs were stopped before finishing; the current work is in the Experimental log.';
+  const rows=D.datasets.map(d=>({d,ref:refOf(d.id),f:finalOf(d.id,'hope')})).filter(x=>x.f&&x.f.dice!=null);
+  $('#kpis').innerHTML=rows.map(x=>`<div class="kpi"><span>${esc(NAMES[x.d.id])} · HOPE final</span><b>${pct(x.f.dice)}</b></div>`).join('');
 }
 
 function svgEl(s){return s}
