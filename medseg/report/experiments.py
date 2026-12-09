@@ -84,8 +84,8 @@ def teacher(label):
     return {"kind": "teacher", "label": label, "ref": True}
 
 
-def orig(label, run):
-    return {"kind": "orig", "label": label, "run": run}
+def orig(label, run, ref=False):
+    return {"kind": "orig", "label": label, "run": run, "ref": ref}
 
 
 SEEDS = lambda name: [name.replace("_e100", s + "_e100") for s in ("", "_s1", "_s2")]  # noqa: E731
@@ -468,29 +468,69 @@ EXPERIMENTS.append({
         {"verdict": "pending", "text": "Distillation from the full nnU-Net lifts xtiny4 and xtiny8 above the same model from scratch."},
         {"verdict": "pending", "text": "Starting from the pruned teacher lifts them above scratch."},
         {"verdict": "pending", "text": "Pruning plus distillation closes most of the gap to the full nnU-Net at xtiny8."},
+        {"verdict": "pending", "text": "A stronger pretrained teacher (DINOv3 ConvNeXt-T, fine-tuned) distils better than the nnU-Net."},
     ],
     "setup": [
-        "Teacher: the full 2d nnU-Net (1000 ep) of each dataset. Students: XTinyU-Net xtiny8 and xtiny4 (same "
-        "network at all widths capped at 8 or 4), 100 epochs, fold 0, nnU-Net's recipe; validation Dice.",
+        "Teacher: the full 2d nnU-Net of each dataset trained for 100 epochs (the xtinyunet project's runs; its "
+        "1000-epoch checkpoints are unfinished on four of the five datasets and are not used). Students: "
+        "XTinyU-Net xtiny8 and xtiny4 (the same network with every width capped at 8 or 4), fold 0, nnU-Net's "
+        "recipe, 100 epochs unless the row says otherwise; validation Dice.",
         "Pruned: every layer of the teacher cut to the student's widths, keeping the channels with the largest "
-        "normalisation scale; a skip connection's channels are chosen once for both ends.",
+        "normalisation scale; a skip connection's channels are chosen once for both ends. \"No training\" scores "
+        "the cut network as it is; the short rows fine-tune it for 10 or 25 epochs (learning rate 1e-2 or 1e-3).",
         "Distilled: nnU-Net's loss plus the per-pixel KL divergence to the teacher's outputs at every "
-        "deep-supervision scale (weight 1, temperature 1; cross-entropy to the teacher's probabilities on BraTS).",
-        "Scratch rows are the existing 100-epoch XTinyU-Net runs (xtinyunet project, an earlier software setup).",
+        "deep-supervision scale (weight 1, temperature 1; cross-entropy to the teacher's probabilities on BraTS). "
+        "The ConvNeXt-T teacher is the DINOv3 ConvNeXt-T under a U-Net decoder, fine-tuned 100 epochs per dataset; "
+        "its full-resolution output is average-pooled to each student scale.",
+        "From scratch: the same students with neither, run in this project with the same software.",
     ],
     "tables": [
+        {"title": "Pruned from the full nnU-Net with no training, by width: validation Dice (%)", "cols": KD_DS,
+         "rows": [orig("Full nnU-Net (100 ep)", "nnUNetTrainer_100epochs__nnUNetPlans__2d", ref=True)]
+                 + [kd(f"Cut to xtiny{c}", f"KD_2d_xtiny{c}_prune_kd0_e0") for c in (512, 256, 128, 64, 32, 16, 8, 4)]},
+    ] + [
         {"title": f"{size}: validation Dice (%)", "cols": KD_DS,
-         "rows": [teacher("Full nnU-Net (teacher, 1000 ep)"),
-                  orig("From scratch", f"nnUNetTrainer_100epochs__nnUNetPlans__2d_tiny{size[5:]}"),
-                  kd("Distilled", f"KD_2d_{size}_scratch_kd1"),
+         "rows": [orig("Full nnU-Net (teacher, 100 ep)", "nnUNetTrainer_100epochs__nnUNetPlans__2d", ref=True),
+                  kd("DINOv3 ConvNeXt-T (teacher, 100 ep)", "Teacher_ConvNeXtT_2d"),
+                  kd("From scratch", f"KD_2d_{size}_scratch_kd0"),
+                  kd("Pruned, 10 ep", f"KD_2d_{size}_prune_kd0_e10"),
+                  kd("Pruned, 10 ep, lr 1e-3", f"KD_2d_{size}_prune_kd0_e10_lr0.001"),
+                  kd("Pruned, 25 ep, lr 1e-3", f"KD_2d_{size}_prune_kd0_e25_lr0.001"),
                   kd("Pruned", f"KD_2d_{size}_prune_kd0"),
-                  kd("Pruned + distilled", f"KD_2d_{size}_prune_kd1")]}
+                  kd("Distilled from nnU-Net", f"KD_2d_{size}_scratch_kd1"),
+                  kd("Pruned + distilled from nnU-Net", f"KD_2d_{size}_prune_kd1"),
+                  kd("Distilled from ConvNeXt-T", f"KD_2d_{size}_scratch_kd1_tconvnext_tiny")]}
         for size in ("xtiny8", "xtiny4")
     ],
-    "result": ["**Pending.**"],
-    "decision": ["**Next:** DINOv3 ConvNeXt and ViT-S teachers, fine-tuned per dataset, distilled into the same "
-                 "students and into XTinyFormer."],
+    "result": [
+        "**Partial; the distilled rows are still training.**",
+        "**Pruning is not quick here.** Cut straight to a small width, the network loses almost everything: halving "
+        "the deep stages alone (xtiny256) already drops BUS-BRA to 18.6% and ACDC to 41.4%, and at xtiny8 every "
+        "dataset is below 35%. FIVES degrades most gracefully (82.7% at xtiny64).",
+        "**Short fine-tunes do not catch up.** After 25 epochs the pruned xtiny8 is 1 to 4 points below the same "
+        "model trained 100 epochs from scratch (BUS-BRA 86.8% vs 89.1%, ACDC 86.6% vs 90.1%), and xtiny4 is further "
+        "behind. Trained the full 100 epochs, the pruned start ends level with scratch (within about 1 point either "
+        "way on every dataset).",
+        "**Distillation from the nnU-Net has not helped so far.** On ACDC and BraTS, distilled and pruned + "
+        "distilled students are level with or slightly below scratch.",
+    ],
+    "decision": ["**Next:** finish the distilled rows, above all the ConvNeXt-T teacher, which beats the nnU-Net "
+                 "on BUS-BRA (92.7% vs 90.9%). If it does not lift the students either, xtiny8 and xtiny4 are close "
+                 "to what this architecture can reach with nnU-Net's recipe."],
 })
+
+def kd_params(ds, run):
+    """Parameters of an XTinyU-Net width on one dataset, read from that width's untrained pruned run, so every
+    row of a table counts the same dataset's input channels and classes."""
+    if run.startswith("Teacher_ConvNeXt"):
+        import torch
+        cp = os.path.join(OURS, ds, run, "fold_0", "checkpoint_final.pth")
+        if not os.path.exists(cp):
+            return None
+        return sum(v.numel() for v in torch.load(cp, map_location="cpu", weights_only=False)["network_weights"].values())
+    m = re.search(r"xtiny(\d+)", run)
+    sp = os.path.join(OURS, ds, f"KD_2d_xtiny{m[1]}_prune_kd0_e0", "model_stats.json") if m else None
+    return json.load(open(sp))["params_total"] if sp and os.path.exists(sp) else None
 
 
 def mean_dice_csv(path, col="dice"):
@@ -622,9 +662,7 @@ def fill_row(row, table, data, xtf_rows, diags):
             p = os.path.join(d, "fold_0", "validation", "summary.json")
             cells[ds] = ({"v": 100 * json.load(open(p))["foreground_mean"]["Dice"]} if os.path.exists(p)
                          else {"text": run_status(d)})
-            sp = os.path.join(d, "model_stats.json")
-            if params is None and os.path.exists(sp):
-                params = json.load(open(sp))["params_total"]
+        params = kd_params(table["cols"][0], row["run"])
     elif kind in ("teacher", "orig"):
         for ds in table["cols"]:
             d = (os.path.join(OURS, ds, "Teacher_nnUNet_2d") if kind == "teacher"
@@ -632,6 +670,8 @@ def fill_row(row, table, data, xtf_rows, diags):
             p = os.path.join(d, "fold_0", "validation", "summary.json")
             cells[ds] = ({"v": 100 * json.load(open(p))["foreground_mean"]["Dice"]} if os.path.exists(p)
                          else {"text": "queued" if kind == "teacher" else "–"})
+        if kind == "orig" and row["run"].endswith("__2d"):
+            params = kd_params(table["cols"][0], "KD_2d_xtiny512")
     elif kind == "init":
         for ds in table["cols"]:
             d = diags.get((ds, row["cfg"], row["mode"]))
