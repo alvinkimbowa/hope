@@ -1,7 +1,7 @@
 """nnU-Net trainer for XTinyU-Net students that start from a pruned teacher, learn from a teacher, or both.
 
 The student is the plain nnU-Net network of a 2d_xtiny<N> configuration; the teacher is the full 2d
-nnU-Net of the same plans, loaded from a trained checkpoint. Apart from the two options below, the
+nnU-Net of the same plans trained for 100 epochs, loaded from its checkpoint. Apart from the two options below, the
 recipe is nnU-Net's default trainer with the epoch count of the run.
 
   init "scratch"  nnU-Net's random initialisation
@@ -18,7 +18,10 @@ recipe is nnU-Net's default trainer with the epoch count of the run.
                             its single full-resolution output is average-pooled to each student scale.
                             Distillation only: its layers do not map onto the student's.
 
-Run directory: nnUNet_results/<dataset>/KD_<configuration>_<init>_kd<kd>[_t<teacher>][_s<seed>][_e<epochs>]/
+  lr                       the initial learning rate, when not nnU-Net's 1e-2 (short fine-tunes of a pruned start);
+                           0 epochs scores the pruned network as it is.
+
+Run directory: nnUNet_results/<dataset>/KD_<configuration>_<init>_kd<kd>[_t<teacher>][_s<seed>][_e<epochs>][_lr<lr>]/
 (the teacher is named only when it is not "nnunet")
 """
 
@@ -37,9 +40,10 @@ PROJECTS = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.pa
 TEACHERS = join(PROJECTS, "nntinyunet_orig", "data", "nnUNet_results", "nnunet")
 
 
-def run_name(configuration, init, kd, seed, epochs, teacher="nnunet"):
+def run_name(configuration, init, kd, seed, epochs, teacher="nnunet", lr=None):
     return (f"KD_{configuration}_{init}_kd{kd:g}" + (f"_t{teacher}" if teacher != "nnunet" else "")
-            + (f"_s{seed}" if seed else "") + (f"_e{epochs}" if epochs != 100 else ""))
+            + (f"_s{seed}" if seed else "") + (f"_e{epochs}" if epochs != 100 else "")
+            + (f"_lr{lr:g}" if lr is not None else ""))
 
 
 def convnext_checkpoint(dataset_name, size):
@@ -50,11 +54,15 @@ def convnext_checkpoint(dataset_name, size):
 
 
 def teacher_checkpoint(dataset_name):
-    for trainer in ("nnUNetTrainer", "nnUNetTrainer_100epochs"):
-        p = join(TEACHERS, dataset_name, f"{trainer}__nnUNetPlans__2d", "fold_0", "checkpoint_final.pth")
-        if os.path.exists(p):
-            return p
-    raise FileNotFoundError(f"no 2d nnU-Net teacher for {dataset_name} under {TEACHERS}")
+    """The full 2d nnU-Net trained for 100 epochs, the same schedule as the students. The 1000-epoch
+    run directories of the xtinyunet project are not used: on most datasets their checkpoint_final.pth
+    is an unfinished epoch-1 save or unreadable."""
+    p = join(TEACHERS, dataset_name, "nnUNetTrainer_100epochs__nnUNetPlans__2d", "fold_0", "checkpoint_final.pth")
+    if not os.path.exists(p):
+        raise FileNotFoundError(p)
+    if torch.load(p, map_location="cpu", weights_only=False)["current_epoch"] < 100:
+        raise RuntimeError(f"{p} is not a finished 100-epoch run")
+    return p
 
 
 def _top(score, k):
@@ -124,15 +132,17 @@ def prune_state(teacher_sd, student_sd):
     return out_sd
 
 
-def make_trainer(init, kd, seed, epochs, temperature=1.0, teacher="nnunet"):
+def make_trainer(init, kd, seed, epochs, temperature=1.0, teacher="nnunet", lr=None):
     if init == "prune" and teacher != "nnunet":
         raise ValueError("pruning needs the nnU-Net teacher, whose layers map onto the student's")
 
     class KDTrainer(nnUNetTrainer):
         def __init__(self, plans, configuration, fold, dataset_json, device=torch.device("cuda")):
             super().__init__(plans, configuration, fold, dataset_json, device)
-            self.num_epochs = epochs
-            self.run_label = run_name(configuration, init, kd, seed, epochs, teacher)
+            self.num_epochs = max(epochs, 1)
+            if lr is not None:
+                self.initial_lr = lr
+            self.run_label = run_name(configuration, init, kd, seed, epochs, teacher, lr)
             self.output_folder_base = join(nnUNet_results, self.plans_manager.dataset_name, self.run_label)
             self.output_folder = join(self.output_folder_base, f"fold_{fold}")
             os.makedirs(self.output_folder, exist_ok=True)
