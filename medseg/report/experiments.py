@@ -465,10 +465,10 @@ EXPERIMENTS.append({
         "this architecture (a failure of two methods, not a proof).",
     ],
     "hypotheses": [
-        {"verdict": "pending", "text": "Distillation from the full nnU-Net lifts xtiny4 and xtiny8 above the same model from scratch."},
-        {"verdict": "pending", "text": "Starting from the pruned teacher lifts them above scratch."},
-        {"verdict": "pending", "text": "Pruning plus distillation closes most of the gap to the full nnU-Net at xtiny8."},
-        {"verdict": "pending", "text": "A stronger pretrained teacher (DINOv3 ConvNeXt-T, fine-tuned) distils better than the nnU-Net."},
+        {"verdict": "fails", "text": "Distillation from the full nnU-Net lifts xtiny4 and xtiny8 above the same model from scratch."},
+        {"verdict": "fails", "text": "Starting from the pruned teacher lifts them above scratch."},
+        {"verdict": "fails", "text": "Pruning plus distillation closes most of the gap to the full nnU-Net at xtiny8."},
+        {"verdict": "fails", "text": "A stronger pretrained teacher (DINOv3 ConvNeXt-T, fine-tuned) distils better than the nnU-Net."},
     ],
     "setup": [
         "Teacher: the full 2d nnU-Net of each dataset trained for 100 epochs (the xtinyunet project's runs; its "
@@ -503,20 +503,23 @@ EXPERIMENTS.append({
         for size in ("xtiny8", "xtiny4")
     ],
     "result": [
-        "**Partial; the distilled rows are still training.**",
-        "**Pruning is not quick here.** Cut straight to a small width, the network loses almost everything: halving "
-        "the deep stages alone (xtiny256) already drops BUS-BRA to 18.6% and ACDC to 41.4%, and at xtiny8 every "
-        "dataset is below 35%. FIVES degrades most gracefully (82.7% at xtiny64).",
-        "**Short fine-tunes do not catch up.** After 25 epochs the pruned xtiny8 is 1 to 4 points below the same "
-        "model trained 100 epochs from scratch (BUS-BRA 86.8% vs 89.1%, ACDC 86.6% vs 90.1%), and xtiny4 is further "
-        "behind. Trained the full 100 epochs, the pruned start ends level with scratch (within about 1 point either "
-        "way on every dataset).",
-        "**Distillation from the nnU-Net has not helped so far.** On ACDC and BraTS, distilled and pruned + "
-        "distilled students are level with or slightly below scratch.",
+        "**Neither pruning nor distillation beats training from scratch at xtiny8 or xtiny4.** Averaged over the "
+        "five datasets, against the same model from scratch, the pruned start is +0.0 points at xtiny8 and -0.2 at "
+        "xtiny4, distillation from the nnU-Net -0.2 and -0.5, pruning plus distillation -0.2 and -0.6, and "
+        "distillation from the stronger ConvNeXt-T teacher +0.1 and -0.2. All of it is within the spread of a "
+        "single seed; no dataset gains more than 1 point.",
+        "**The gap to the teachers stays.** Even the best of the five ways of starting or teaching it leaves "
+        "xtiny8 0.5 to 2.6 points below the full nnU-Net and xtiny4 2.2 to 5.6 points below (from scratch: 0.5 to "
+        "2.6 and 2.3 to 5.8).",
+        "**Pruning is not quick here.** Cut straight to a small width, the network loses almost everything: "
+        "halving the deep stages alone (xtiny256) already drops BUS-BRA to 18.6% and ACDC to 41.4%, and at xtiny8 "
+        "every dataset is below 35%. Fine-tuned for 25 epochs, the pruned xtiny8 is still 1 to 4 points below "
+        "scratch; only the full 100 epochs bring it level.",
     ],
-    "decision": ["**Next:** finish the distilled rows, above all the ConvNeXt-T teacher, which beats the nnU-Net "
-                 "on BUS-BRA (92.7% vs 90.9%). If it does not lift the students either, xtiny8 and xtiny4 are close "
-                 "to what this architecture can reach with nnU-Net's recipe."],
+    "decision": ["**Conclusion:** with nnU-Net's recipe, xtiny8 and xtiny4 reach what this architecture can "
+                 "reach at these widths: two methods that use a trained full model, including a stronger "
+                 "pretrained one, end where training from scratch ends. Gains have to come from the architecture "
+                 "itself, not from the start or the teacher (a failure of these methods, not a proof)."],
 })
 
 def kd_params(ds, run):
